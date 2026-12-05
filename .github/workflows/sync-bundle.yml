@@ -1,0 +1,108 @@
+name: Sync & Host PS5 13.00 All-in-One Release Bundle
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 6 * * 1'
+  push:
+    branches: [ main ]
+    paths:
+      - '.github/workflows/sync-bundle.yml'
+      - 'templates/**'
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-publish-bundle:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install tools
+        run: sudo apt-get update && sudo apt-get install -y jq curl unzip zip
+
+      - name: Fetch latest upstream releases & assemble usb_stage.zip
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p raw_assets usb_stage/ps5_autoloader usb_stage/homebrew bundle_assets
+
+          fetch_repo() {
+            local slug="$1"
+            local label="$2"
+            mkdir -p "raw_assets/${label}"
+            local json
+            json="$(curl -fsSL -H "Authorization: Bearer ${GH_TOKEN}" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/${slug}/releases" | jq '.[0] // empty')"
+            [[ -z "$json" ]] && return 0
+            local tag
+            tag="$(echo "$json" | jq -r '.tag_name // "unknown"')"
+            echo "- **${slug}**: \`${tag}\`" >> release_notes.md
+            while IFS=$'\t' read -r name url; do
+              [[ -z "$name" ]] && continue
+              curl -fL "$url" -o "raw_assets/${label}/${name}"
+              cp -f "raw_assets/${label}/${name}" "bundle_assets/${label}__${name}"
+            done < <(echo "$json" | jq -r '.assets[] | [.name, .browser_download_url] | @tsv')
+          }
+
+          echo "## PS5 Firmware 13.00 All-in-One Release Bundle" > release_notes.md
+          echo "" >> release_notes.md
+          echo "Mirrored upstream versions included in this release:" >> release_notes.md
+
+          fetch_repo "aydencharles/onionHEN"        "onionhen"
+          fetch_repo "EchoStretch/kstuff-ng"        "kstuff-ng"
+          fetch_repo "drakmor/shadowMountPlus"        "shadowmount-plus"
+          fetch_repo "darkxex/ProsperoStore"          "prosperostore"
+          fetch_repo "itsPLK/ps5-webkit-autoloader" "webkit-autoloader"
+          fetch_repo "itsPLK/ps5-y2jb-autoloader"   "y2jb-autoloader"
+          fetch_repo "jamesst20/ps5-y2jb-installer"   "y2jb-installer"
+          fetch_repo "itsPLK/ps5-payload-manager"     "payload-manager"
+          fetch_repo "drakmor/nanoDNS"                "nanodns"
+
+          KS_ELF="$(find raw_assets/kstuff-ng -maxdepth 2 -iname '*kstuff*.elf' | head -n 1)"
+          OH_ELF="$(find raw_assets/onionhen -maxdepth 2 -iname '*onionhen*.elf' | head -n 1)"
+          SM_ELF="$(find raw_assets/shadowmount-plus -maxdepth 2 -iname '*shadowmount*.elf' | head -n 1)"
+          ND_ELF="$(find raw_assets/nanodns -maxdepth 2 -iname '*nanodns*.elf' | head -n 1)"
+          PM_ELF="$(find raw_assets/payload-manager -maxdepth 2 -iname '*pldmgr*.elf' | head -n 1)"
+          Y2_DAT="$(find raw_assets/y2jb-autoloader -maxdepth 2 -name 'download0.dat' | head -n 1)"
+          PS_ZIP="$(find raw_assets/prosperostore -maxdepth 2 \( -iname '*PPSA99000*.zip' -o -iname '*ProsperoStore*.zip' \) | head -n 1)"
+
+          [[ -n "$KS_ELF" ]] && cp -f "$KS_ELF" usb_stage/kstuff.elf && cp -f "$KS_ELF" usb_stage/ps5_autoloader/kstuff.elf
+          [[ -n "$OH_ELF" ]] && cp -f "$OH_ELF" usb_stage/OnionHEN.elf && cp -f "$OH_ELF" usb_stage/ps5_autoloader/OnionHEN.elf
+          [[ -n "$SM_ELF" ]] && cp -f "$SM_ELF" usb_stage/shadowmountplus.elf && cp -f "$SM_ELF" usb_stage/ps5_autoloader/shadowmountplus.elf
+          [[ -n "$ND_ELF" ]] && cp -f "$ND_ELF" usb_stage/nanodns.elf && cp -f "$ND_ELF" usb_stage/ps5_autoloader/nanodns.elf
+          [[ -n "$PM_ELF" ]] && cp -f "$PM_ELF" usb_stage/pldmgr.elf && cp -f "$PM_ELF" usb_stage/ps5_autoloader/pldmgr.elf
+          [[ -n "$Y2_DAT" ]] && cp -f "$Y2_DAT" usb_stage/download0.dat
+
+          cp -f templates/autoload.txt usb_stage/ps5_autoloader/autoload.txt
+          cp -f templates/shadowmount_config.ini usb_stage/shadowmount_config.ini
+
+          if [[ -n "$PS_ZIP" ]]; then
+            mkdir -p tmp_ps
+            unzip -q "$PS_ZIP" -d tmp_ps
+            PPSA_SRC="$(find tmp_ps -type d -name 'PPSA99000' | head -n 1)"
+            if [[ -n "$PPSA_SRC" ]]; then
+              cp -r "$PPSA_SRC" usb_stage/homebrew/PPSA99000
+            else
+              mkdir -p usb_stage/homebrew/PPSA99000
+              cp -r tmp_ps/* usb_stage/homebrew/PPSA99000/
+            fi
+          fi
+
+          (cd usb_stage && zip -rq ../bundle_assets/ps5-1300-usb-stage.zip .)
+          cp -f setup.sh bundle_assets/setup.sh
+          (cd bundle_assets && sha256sum * > SHA256SUMS.txt)
+
+      - name: Publish rolling release to this repository
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release delete latest-bundle --yes || true
+          git tag -f latest-bundle
+          git push -f origin latest-bundle
+          gh release create latest-bundle bundle_assets/* \
+            --title "PS5 FW 13.00 All-in-One Bundle (Latest)" \
+            --notes-file release_notes.md
