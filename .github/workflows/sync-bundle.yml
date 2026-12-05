@@ -172,6 +172,7 @@ jobs:
           fetch_repo "jamesst20/ps5-y2jb-installer" "y2jb-installer" "Y2JB Installer" "jamesst20"
           fetch_repo "itsPLK/ps5-payload-manager" "payload-manager" "PS5 Payload Manager" "itsPLK"
           fetch_repo "drakmor/nanoDNS" "nanodns" "nanoDNS" "drakmor"
+          fetch_repo "phantomptr/ps5upload" "ps5upload" "PS5Upload" "phantomptr"
 
           resolve_asset() {
             local dir="$1"
@@ -213,6 +214,7 @@ jobs:
           ND_ELF="$(resolve_asset "raw_assets/nanodns" "nanodns.elf" "nanodns*.elf" "*ps4*")"
           PM_ELF="$(resolve_asset "raw_assets/payload-manager" "" "pldmgr*.elf" "")"
           WK_ELF="$(resolve_asset "raw_assets/webkit-autoloader" "" "webkit-autoloader-installer*.elf" "")"
+          PU_ELF="$(resolve_asset "raw_assets/ps5upload" "ps5upload.elf" "*ps5upload*.elf" "")"
           Y2_DAT="$(resolve_asset "raw_assets/y2jb-autoloader" "download0.dat" "download0*.dat" "")"
           PS_ZIP="$(resolve_asset "raw_assets/prosperostore" "PPSA99000.zip" "*PPSA99000*.zip" "")"
 
@@ -240,6 +242,7 @@ jobs:
           stage_payload "$ND_ELF" "nanodns.elf" "nanodns.elf"
           stage_payload "$PM_ELF" "pldmgr.elf" "pldmgr.elf"
           stage_payload "$WK_ELF" "webkit-autoloader-installer.elf" "webkit-autoloader-installer.elf"
+          stage_payload "$PU_ELF" "ps5upload.elf" "ps5upload.elf"
           stage_payload "$Y2_DAT" "download0.dat" ""
 
           if [[ -f "templates/autoload.txt" ]]; then
@@ -428,3 +431,4 @@ jobs:
               --title "PS5 FW 13.00 Release Bundle (${TAG})" \
               --notes-file release_notes.md
           fi
+          
