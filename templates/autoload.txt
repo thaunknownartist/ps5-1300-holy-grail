@@ -1,0 +1,9 @@
+shadowmountplus.elf
+!3000
+kstuff.elf
+!2000
+nanodns.elf
+!1500
+OnionHEN.elf
+!1500
+pldmgr.elf
