@@ -200,9 +200,8 @@ jobs:
           OH_ELF="$(resolve_asset "raw_assets/onionhen" "OnionHEN.elf" "onionhen*.elf" "")"
           SM_ELF="$(resolve_asset "raw_assets/shadowmount-plus" "shadowmountplus.elf" "shadowmount*.elf" "")"
           ND_ELF="$(resolve_asset "raw_assets/nanodns" "nanodns.elf" "nanodns*.elf" "*ps4*")"
-          PM_ELF="$(resolve_asset "raw_assets/payload-manager" "pldmgr.elf" "pldmgr*.elf" "")"
+          PM_ELF="$(resolve_asset "raw_assets/payload-manager" "" "pldmgr*.elf" "")"
           WK_ELF="$(resolve_asset "raw_assets/webkit-autoloader" "" "webkit-autoloader-installer*.elf" "")"
-          Y2_INST_ELF="$(resolve_asset "raw_assets/y2jb-installer" "" "*y2jb*installer*.elf" "")"
           Y2_DAT="$(resolve_asset "raw_assets/y2jb-autoloader" "download0.dat" "download0*.dat" "")"
           PS_ZIP="$(resolve_asset "raw_assets/prosperostore" "PPSA99000.zip" "*PPSA99000*.zip" "")"
 
@@ -228,7 +227,6 @@ jobs:
           stage_payload "$ND_ELF" "nanodns.elf" "nanodns.elf"
           stage_payload "$PM_ELF" "pldmgr.elf" "pldmgr.elf"
           stage_payload "$WK_ELF" "webkit-autoloader-installer.elf" "webkit-autoloader-installer.elf"
-          stage_payload "$Y2_INST_ELF" "y2jb-installer.elf" ""
           stage_payload "$Y2_DAT" "download0.dat" ""
 
           if [[ -f "templates/autoload.txt" ]]; then
