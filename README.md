@@ -22,15 +22,24 @@ Set your PS5 DNS before opening entry points or exploits so you stay on firmware
 
 1. **Trigger your entry point:** Launch your configured entry method—such as **WebKit Autoloader** (`webkit-autoloader-installer.elf`) or **Y2JB** (`download0.dat` on YouTube `v01.000.030` for FW 12.60-13.20).
 2. **Load `kstuff` before `OnionHEN`:** Load `kstuff.elf` (`kstuff-ng`) first, then load `OnionHEN.elf` once per cold boot (`OnionHEN` requires `kstuff` to already be loaded and should not run alongside conflicting toolboxes).
-3. **Load supporting payloads as needed:** Include `pldmgr.elf`, `ps5upload.elf` (when present in the bundle), `shadowmountplus.elf`, and `nanodns.elf` according to your `ps5_autoloader/autoload.txt` order. Keep `shadowmount` plugin files under `/data/OnionHEN/plugins/` and `/data/shadowmount/config.ini` restricted to homebrew paths.
+3. **Load supporting payloads as needed:** Include `pldmgr.elf`, `ps5upload.elf` (when present in the bundle), `dumpforge.elf` (when present in the bundle), `shadowmountplus.elf`, and `nanodns.elf` according to your `ps5_autoloader/autoload.txt` order. Keep `shadowmount` plugin files under `/data/OnionHEN/plugins/` and `/data/shadowmount/config.ini` restricted to homebrew paths.
 
-## 4. Install & Run Homebrew / FPKGs
+## 4. How to Use Dump Forge
+
+**Dump Forge** (`quer3q/ps5-dump-forge`) lets you inspect, convert, edit, pack, and install PS5 game dumps and packages right on the PS5 or from a browser/desktop client.
+
+1. **Load the payload:** With your jailbreak and ELF loader (`port 9021`) running, load `dumpforge.elf` from the USB root / `ps5_autoloader/` or send it over port `9021` (or list it in `autoload.txt`).
+2. **Open the web UI:** Launch Dump Forge from its PS5 icon or open `http://<PS5_IP>:8095` in a browser on your PS5 or local network (use **L2 / R2** in the console browser to switch tabs).
+3. **Inspect & convert dumps:** Use **Storage** (Library and File Explorer) and **Convert** to inspect game metadata (`param.json`, required/backport firmware, embedded DLC) and convert between folders, images (`.exfat`, `.ffpkg`, `.ffpfs`, `.ffpfsc`), and packages without leaving temporary copies behind.
+4. **Compress assets or install `.pkg` files:** Use **Pack** for `zstd` or `LZ4` asset compression, and use the PS5 **Package installer** view (or **Connect** from a computer) to install `.pkg` / FPKG files over storage or the network.
+
+## 5. Install & Run Homebrew / FPKGs
 
 1. **Transfer & install via `PS5Upload` (optional network/companion method):** With your jailbreak and ELF loader (`port 9021`) active, load `ps5upload.elf` or connect from the `PS5Upload` app/web client using your PS5 IP to send/install `.pkg` / FPKG files, homebrew, and game folders.
-2. **Install via `OnionHEN Toolbox`:** Open **OnionHEN Toolbox -> File Browser** to install `.pkg` / FPKG files with `kstuff-ng` active, and use the toolbox for system options like fan control.
+2. **Install via `OnionHEN Toolbox` or `Dump Forge`:** Open **OnionHEN Toolbox -> File Browser** (or **Dump Forge**) to install `.pkg` / FPKG files with `kstuff-ng` active, and use the toolbox for system options like fan control.
 3. **Launch homebrew:** Open **ProsperoStore (`PPSA99000`)** from `homebrew/PPSA99000` on the home screen to browse and run homebrew apps.
 
-## 5. Upstream Sources & Credits
+## 6. Upstream Sources & Credits
 
 - **OnionHEN:** [aydencharles/onionHEN](https://github.com/aydencharles/onionHEN) — `aydencharles`
 - **kstuff-ng:** [EchoStretch/kstuff-ng](https://github.com/EchoStretch/kstuff-ng) — `EchoStretch` (with `sleirsgoevy` & contributors)
@@ -42,3 +51,4 @@ Set your PS5 DNS before opening entry points or exploits so you stay on firmware
 - **PS5 Payload Manager:** [itsPLK/ps5-payload-manager](https://github.com/itsPLK/ps5-payload-manager) — `itsPLK`
 - **nanoDNS:** [drakmor/nanoDNS](https://github.com/drakmor/nanoDNS) — `drakmor`
 - **PS5Upload:** [phantomptr/ps5upload](https://github.com/phantomptr/ps5upload) — `phantomptr`
+- **Dump Forge:** [quer3q/ps5-dump-forge](https://github.com/quer3q/ps5-dump-forge) — `quer3q`
