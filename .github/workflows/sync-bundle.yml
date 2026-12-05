@@ -74,10 +74,10 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          shopt -s nullglob
+          trap 'echo "::error::Failed at line $LINENO: $BASH_COMMAND"' ERR
 
           rm -rf raw_assets usb_stage bundle_assets tmp_ps release_notes.md
-          mkdir -p raw_assets usb_stage/ps5_autoloader usb_stage/homebrew bundle_assets
+          mkdir -p raw_assets usb_stage/ps5_autoloader usb_stage/homebrew/PPSA99000 bundle_assets tmp_ps
 
           HEAD_SHA="$(git rev-parse --verify HEAD 2>/dev/null || echo "${GITHUB_SHA:-unknown}")"
 
@@ -241,7 +241,8 @@ jobs:
             echo "::warning::templates/shadowmount_config.ini missing in repository"
           fi
 
-          if [[ -n "$PS_ZIP" && -s "$PS_ZIP" ]]; then
+          if [[ -n "${PS_ZIP:-}" && -s "$PS_ZIP" ]]; then
+            rm -rf tmp_ps
             mkdir -p tmp_ps
             if unzip -qo "$PS_ZIP" -d tmp_ps; then
               PPSA_SRC="$(find tmp_ps -maxdepth 4 -type d -name 'PPSA99000' | head -n 1 || true)"
@@ -249,11 +250,12 @@ jobs:
                 rm -rf usb_stage/homebrew/PPSA99000
                 cp -r "$PPSA_SRC" usb_stage/homebrew/PPSA99000
               else
+                shopt -s nullglob
                 extracted_items=(tmp_ps/*)
                 if (( ${#extracted_items[@]} > 0 )); then
-                  mkdir -p usb_stage/homebrew/PPSA99000
                   cp -r "${extracted_items[@]}" usb_stage/homebrew/PPSA99000/
                 fi
+                shopt -u nullglob
               fi
             else
               echo "::warning::Failed to unzip ProsperoStore archive: ${PS_ZIP}"
@@ -266,13 +268,10 @@ jobs:
           )
 
           rm -f bundle_assets/SHA256SUMS.txt
-          bundle_files=(bundle_assets/*)
-          if (( ${#bundle_files[@]} > 0 )); then
-            (
-              cd bundle_assets
-              sha256sum "${bundle_files[@]#bundle_assets/}" > SHA256SUMS.txt
-            )
-          fi
+          (
+            cd bundle_assets
+            find . -maxdepth 1 -type f ! -name 'SHA256SUMS.txt' -printf '%P\n' | LC_ALL=C sort | xargs -r sha256sum > SHA256SUMS.txt
+          )
 
       - name: Verify zip archive integrity, checksums, and build manifest
         run: |
@@ -314,7 +313,11 @@ jobs:
           echo "Verified ${STAGE_ZIP} (${entry_count} entries) and ${#zip_files[@]} zip archive(s)."
 
           rm -f bundle_assets/SHA256SUMS.txt
-          release_items=(bundle_assets/*)
+          release_items=()
+          while IFS= read -r fname; do
+            [[ -n "$fname" ]] && release_items+=("bundle_assets/${fname}")
+          done < <(find bundle_assets -maxdepth 1 -type f ! -name 'SHA256SUMS.txt' -printf '%P\n' | LC_ALL=C sort)
+
           if (( ${#release_items[@]} == 0 )); then
             echo "::error::No files in bundle_assets/ to checksum"
             exit 1
@@ -322,7 +325,7 @@ jobs:
 
           (
             cd bundle_assets
-            sha256sum "${release_items[@]#bundle_assets/}" > SHA256SUMS.txt
+            find . -maxdepth 1 -type f ! -name 'SHA256SUMS.txt' -printf '%P\n' | LC_ALL=C sort | xargs -r sha256sum > SHA256SUMS.txt
             sha256sum -c SHA256SUMS.txt
           )
 
@@ -383,4 +386,3 @@ jobs:
               --title "PS5 FW 13.00 Release Bundle (${TAG})" \
               --notes-file release_notes.md
           fi
-          
