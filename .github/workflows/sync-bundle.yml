@@ -35,17 +35,9 @@ jobs:
           git init --object-format=sha256 "$REPO_DIR"
           git -C "$REPO_DIR" remote add origin "$REMOTE_URL"
 
-          # Configure temporary basic auth header via git askpass without printing token
           ASKPASS_SCRIPT="$(mktemp)"
           trap 'rm -f "$ASKPASS_SCRIPT"' EXIT
-          cat <<'EOF' > "$ASKPASS_SCRIPT"
-#!/usr/bin/env bash
-case "$1" in
-  *Username*) printf 'x-access-token\n' ;;
-  *Password*) printf '%s\n' "${GH_TOKEN}" ;;
-  *) printf '\n' ;;
-esac
-EOF
+          printf '%s\n' '#!/usr/bin/env bash' 'if [[ "${1:-}" == *Username* ]]; then printf "x-access-token\n"; elif [[ "${1:-}" == *Password* ]]; then printf "%s\n" "${GH_TOKEN}"; else printf "\n"; fi' > "$ASKPASS_SCRIPT"
           chmod 700 "$ASKPASS_SCRIPT"
 
           GIT_ASKPASS="$ASKPASS_SCRIPT" GIT_TERMINAL_PROMPT=0 \
@@ -76,6 +68,7 @@ EOF
             sudo apt-get update -y
             sudo apt-get install -y "${missing[@]}"
           fi
+
       - name: Fetch latest upstream releases & assemble bundle
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -88,19 +81,11 @@ EOF
 
           HEAD_SHA="$(git rev-parse --verify HEAD 2>/dev/null || echo "${GITHUB_SHA:-unknown}")"
 
-          {
-            echo "# PS5 Firmware 13.00 Release Bundle"
-            echo ""
-            echo "Generated (UTC): $(date -u +'%Y-%m-%d %H:%M:%S')"
-            echo "Commit SHA: \`${HEAD_SHA}\`"
-            echo ""
-            echo "## Upstream Sources"
-          } > release_notes.md
+          printf '# PS5 Firmware 13.00 Release Bundle\n\nGenerated (UTC): %s\nCommit SHA: `%s`\n\n## Upstream Sources\n' \
+            "$(date -u +'%Y-%m-%d %H:%M:%S')" "$HEAD_SHA" > release_notes.md
 
-          {
-            echo "PS5 Firmware 13.00 USB Staging Bundle"
-            echo "Generated (UTC): $(date -u +'%Y-%m-%d %H:%M:%S')"
-          } > usb_stage/README_BUNDLE.txt
+          printf 'PS5 Firmware 13.00 USB Staging Bundle\nGenerated (UTC): %s\n' \
+            "$(date -u +'%Y-%m-%d %H:%M:%S')" > usb_stage/README_BUNDLE.txt
 
           fetch_repo() {
             local slug="$1"
@@ -139,14 +124,14 @@ EOF
 
             if [[ -z "$json" ]]; then
               echo "::warning::No release found or repo inaccessible for ${slug} (HTTP ${http_code})"
-              echo "- ${slug}: unavailable / no release (HTTP ${http_code})" >> release_notes.md
+              printf -- '- %s: unavailable / no release (HTTP %s)\n' "$slug" "$http_code" >> release_notes.md
               return 0
             fi
 
             local tag asset_count
             tag="$(printf '%s' "$json" | jq -r '.tag_name // "unknown"')"
             asset_count="$(printf '%s' "$json" | jq -r '(.assets // []) | length')"
-            echo "- ${slug}: \`${tag}\` (${asset_count} assets)" >> release_notes.md
+            printf -- '- %s: `%s` (%s assets)\n' "$slug" "$tag" "$asset_count" >> release_notes.md
 
             while IFS=$'\t' read -r name url; do
               [[ -z "$name" || -z "$url" ]] && continue
@@ -343,13 +328,7 @@ EOF
             sha256sum -c SHA256SUMS.txt
           )
 
-          {
-            echo ""
-            echo "## Verified Asset Manifest & Checksums"
-            echo ""
-            echo "| Asset | Size | Status | SHA-256 |"
-            echo "| --- | --- | --- | --- |"
-          } >> release_notes.md
+          printf '\n## Verified Asset Manifest & Checksums\n\n| Asset | Size | Status | SHA-256 |\n| --- | --- | --- | --- |\n' >> release_notes.md
 
           for item in "${release_items[@]}"; do
             [[ -f "$item" ]] || continue
