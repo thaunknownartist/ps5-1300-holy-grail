@@ -1,71 +1,81 @@
-# PS5 Base (Fat) Firmware 13.00 — Complete Beginner's Holy Grail Guide
+# PS5 Firmware 13.00 Release Bundle (`sync-bundle.yml`)
 
-A self-hosted, start-to-finish guide and automated release hub for taking an unboxed **PS5 Base (Fat) on Firmware 13.00** to a permanent **Y2JB + Relapse** setup running **OnionHEN**, **Kstuff-NG**, **ShadowMountPlus**, and **ProsperoStore** (`PPSA99000`).
-
-> **Important Rules Before Starting**
-> - **Stay on Firmware 13.00:** Disable automatic system updates immediately.
-> - **Active Network Required:** Relapse on FW 10.20–13.60 requires an active Wi-Fi or Ethernet link to your router (internet access is not needed).
-> - **No Conflicting Toolboxes:** Do **not** run `etaHEN`, CheatRunner, PHU Tools, YonCore, or Kylin Core alongside **OnionHEN**.
-> - **Legal Ownership:** Only use homebrew and personal backups you legally own.
+Automated GitHub Actions workflow that pulls the latest releases from upstream PS5 homebrew and autoloader repositories, stages a ready-to-use USB layout, verifies archive integrity and SHA-256 checksums, and publishes a rolling release with `AIO.zip`.
 
 ---
 
-## Quick Start (Arch Linux)
+## Quick Start (Recommended: `AIO.zip`)
 
-1. Download the single setup script from this repository:
+1. Open the latest `bundle-YYYYMMDD` release on the **Releases** page.
+2. Download **`AIO.zip`** (or **`ps5-1300-usb-stage.zip`**) and **`SHA256SUMS.txt`**.
+3. Verify the archive checksum before extracting:
    ```bash
-   curl -fLO [https://raw.githubusercontent.com/thaunknownartist/ps5-1300-holy-grail/main/setup.sh](https://raw.githubusercontent.com/thaunknownartist/ps5-1300-holy-grail/main/setup.sh)
-   chmod +x setup.sh
-   ./setup.sh
+   sha256sum -c SHA256SUMS.txt
+   ```
+4. Extract **`AIO.zip`** to the root of a **FAT32 or exFAT** formatted USB drive.
+5. Insert the USB drive into the PS5 and follow the steps below.
 
-This downloads the verified latest-bundle release hosted right here in Releases and extracts a ready-to-copy ~/ps5-1300-holy-grail-work/usb_stage/ folder.
-Step-by-Step Setup (Unboxed FW 13.00 PS5 → Installed fPKGs)
+---
 
-Step 1: Initial PS5 Unbox & Network Prep
-Finish initial console setup offline (skip PSN sign-in).
-Confirm firmware 13.00 under Settings → System → System Software → Console Information.
-Disable Download Update Files Automatically and Install Update Files Automatically under Settings → System → System Software → System Software Update and Settings.
-Set the accurate current date and time under Settings → System → Date and Time (required for ProsperoStore HTTPS catalog checks).
-Connect to your local router via Ethernet or Wi-Fi and note your PS5's local IP address under Settings → Network → Connection Status.
+## USB Staging Structure
 
-Step 2: Stage 1 — Initial Jailbreak via WebKit + Relapse
-On your Arch Linux PC, start the local DNS bootstrap host:
-./setup.sh bootstrap
-On your PS5, go to Settings → Network → Settings → Set Up Internet Connection, select Advanced Settings → DNS Settings: Manual, set Primary DNS to your Arch PC's IP (Secondary DNS: 0.0.0.0), and connect.
-Open Settings → User's Guide and Health and Safety → User's Guide.
-Wait for the Relapse WebKit/kernel exploit chain to finish installing WebKit Autoloader onto your home screen, reboot the PS5, and revert DNS to Automatic temporarily.
+The staged bundle organizes files so both autoloaders and homebrew folders are easy to locate:
 
-Step 3: Stage 2 — Permanent Y2JB + Relapse Entry (YouTube v01.000.030)
-Launch WebKit Autoloader on your PS5 and start elfldr.elf inside Payload Manager (http://<PS5_IP>:8084) so port 9021 is listening.
-On your Arch PC, launch the Y2JB Installer GUI:
-./setup.sh y2jb-gui
-Enter your PS5 IP and complete the four guided steps:
-Fake-activate your local PS5 user and apply fake PSN sign-in.
-Install the PS5 YouTube PKG (v01.000.030) for firmware 13.00.
-Place download0.dat into /user/download/PPSA0165*/.
-Enable YouTube update blocking and reboot your PS5.
-Launching YouTube from the home screen now triggers Relapse directly without a browser or PC.
+```text
+/ (USB Root)
+├── README_BUNDLE.txt
+├── kstuff.elf
+├── OnionHEN.elf
+├── shadowmountplus.elf
+├── nanodns.elf
+├── pldmgr.elf
+├── webkit-autoloader-installer.elf
+├── download0.dat
+├── shadowmount_config.ini          # When present in templates/
+├── ps5_autoloader/
+│   ├── kstuff.elf
+│   ├── OnionHEN.elf
+│   ├── shadowmountplus.elf
+│   ├── nanodns.elf
+│   ├── pldmgr.elf
+│   ├── webkit-autoloader-installer.elf
+│   └── autoload.txt                # When present in templates/
+└── homebrew/
+    └── PPSA99000/                  # Extracted ProsperoStore package
+```
 
-Step 4: Copy Staged USB Files & Lock DNS with nanoDNS
-Format a USB drive as exFAT and copy all contents of ~/ps5-1300-holy-grail-work/usb_stage/ to the root of the USB drive:
-/ps5_autoloader/autoload.txt (shadowmountplus.elf → 3s → kstuff.elf [kstuff-ng] → nanodns.elf → OnionHEN.elf → pldmgr.elf)
-/homebrew/PPSA99000/ (ProsperoStore)
-shadowmount_config.ini (copy to /data/shadowmount/config.ini if customizing scan paths)
-Plug the USB drive into the PS5 and launch YouTube.
-Verify /data/nanodns/nanodns.ini sets bind6=off and blocks youtube.com / *.youtube.com, then set your PS5 Primary DNS to 127.0.0.1 so YouTube can never overwrite download0.dat.
+`AIO.zip` includes the staged USB layout above plus `RELEASE_NOTES.md` and `SHA256SUMS.txt`.
 
-Step 5: Install fPKGs, Browse Homebrew & Manage Your Console
-Install PS4/PS5 fPKGs: Open OnionHEN Toolbox → File Browser (in PS5 Settings or the home-screen shortcut) to browse /data or USB storage and install .pkg files. Kstuff-NG executes installed fPKGs natively, including Rest Mode support.
-System Management: Use OnionHEN Toolbox for Fan Control, Rest Mode recovery, and game patches/cheats.
-Homebrew Storefront: Launch ProsperoStore (PPSA99000, mounted onto your home screen by ShadowMountPlus) to browse, install, and update homebrew apps directly on the PS5.
+---
 
-Upstream Credits & Sources
-aydencharles/onionHEN
-EchoStretch/kstuff-ng
-drakmor/shadowMountPlus
-darkxex/ProsperoStore
-itsPLK/ps5-webkit-autoloader
-itsPLK/ps5-y2jb-autoloader
-jamesst20/ps5-y2jb-installer
-itsPLK/ps5-payload-manager
-drakmor/nanoDNS EOF
+## How to Jailbreak & Run Homebrew / FPKGs on FW 13.00
+
+1. **Prepare the USB drive:** Extract `AIO.zip` to a FAT32/exFAT USB drive and plug it into your PS5.
+2. **Trigger the entry point / autoloader:** Use your configured entry method (such as `download0.dat` for Y2JB autoloader or `webkit-autoloader-installer.elf` / `ps5_autoloader/` payload sequence) for firmware 13.00.
+3. **Load kernel / homebrew enablement payloads:** Ensure `kstuff.elf` and `OnionHEN.elf` (along with `pldmgr.elf`, `shadowmountplus.elf`, or `nanodns.elf` as needed) are loaded in the proper order for your setup.
+4. **Launch homebrew / FPKG installer:** Open **ProsperoStore (`PPSA99000`)** from `homebrew/PPSA99000` (or your payload manager / package installer) to install and launch supported homebrew and FPKG titles.
+
+> Always verify `SHA256SUMS.txt` and check each upstream project's release notes for firmware 13.00 compatibility details before running payloads.
+
+---
+
+## Upstream Sources & Credits
+
+| Component | Repository | Credit |
+| :--- | :--- | :--- |
+| OnionHEN | [aydencharles/onionHEN](https://github.com/aydencharles/onionHEN) | `aydencharles` |
+| kstuff-ng | [EchoStretch/kstuff-ng](https://github.com/EchoStretch/kstuff-ng) | `EchoStretch` (with `sleirsgoevy` & contributors) |
+| ShadowMountPlus | [drakmor/shadowMountPlus](https://github.com/drakmor/shadowMountPlus) | `drakmor` |
+| ProsperoStore (`PPSA99000`) | [darkxex/ProsperoStore](https://github.com/darkxex/ProsperoStore) | `darkxex` |
+| PS5 WebKit Autoloader | [itsPLK/ps5-webkit-autoloader](https://github.com/itsPLK/ps5-webkit-autoloader) | `itsPLK` |
+| PS5 Y2JB Autoloader | [itsPLK/ps5-y2jb-autoloader](https://github.com/itsPLK/ps5-y2jb-autoloader) | `itsPLK` (forked from `Gezine/Y2JB`) |
+| Y2JB Installer | [jamesst20/ps5-y2jb-installer](https://github.com/jamesst20/ps5-y2jb-installer) | `jamesst20` |
+| PS5 Payload Manager | [itsPLK/ps5-payload-manager](https://github.com/itsPLK/ps5-payload-manager) | `itsPLK` |
+| nanoDNS | [drakmor/nanoDNS](https://github.com/drakmor/nanoDNS) | `drakmor` |
+
+---
+
+## Repository Templates & Workflow Notes
+
+* **Optional templates:** Place `templates/autoload.txt` and `templates/shadowmount_config.ini` in the repository to automatically copy them into the staged USB bundle when present.
+* **SHA-256 checkout & verification:** `.github/workflows/sync-bundle.yml` initializes the runner workspace with `--object-format=sha256`, validates all `.zip` archives with `unzip -tq`, checks required staging entries, generates `SHA256SUMS.txt`, and publishes or updates the daily `bundle-YYYYMMDD` release.
