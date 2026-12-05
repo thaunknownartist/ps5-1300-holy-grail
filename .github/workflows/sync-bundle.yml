@@ -23,11 +23,24 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 0
 
-      - name: Install tools
+      - name: Ensure required CLI tools are available
         run: |
-          sudo apt-get update -y
-          sudo apt-get install -y jq curl unzip zip
+          set -euo pipefail
+          missing=()
+          for cmd in jq curl unzip zip gh; do
+            if ! command -v "$cmd" >/dev/null 2>&1; then
+              missing+=("$cmd")
+            fi
+          done
+
+          if (( ${#missing[@]} > 0 )); then
+            sudo apt-get update -y
+            sudo apt-get install -y "${missing[@]}"
+          fi
 
       - name: Fetch latest upstream releases & assemble bundle
         env:
@@ -39,13 +52,21 @@ jobs:
           rm -rf raw_assets usb_stage bundle_assets tmp_ps release_notes.md
           mkdir -p raw_assets usb_stage/ps5_autoloader usb_stage/homebrew bundle_assets
 
+          HEAD_SHA="$(git rev-parse --verify HEAD 2>/dev/null || echo "${GITHUB_SHA:-unknown}")"
+
           {
             echo "# PS5 Firmware 13.00 Release Bundle"
             echo ""
             echo "Generated (UTC): $(date -u +'%Y-%m-%d %H:%M:%S')"
+            echo "Commit SHA: \`${HEAD_SHA}\`"
             echo ""
             echo "## Upstream Sources"
           } > release_notes.md
+
+          {
+            echo "PS5 Firmware 13.00 USB Staging Bundle"
+            echo "Generated (UTC): $(date -u +'%Y-%m-%d %H:%M:%S')"
+          } > usb_stage/README_BUNDLE.txt
 
           fetch_repo() {
             local slug="$1"
@@ -58,7 +79,7 @@ jobs:
             local tmp_body
             tmp_body="$(mktemp)"
 
-            http_code="$(curl -sSL -w "%{http_code}" \
+            http_code="$(curl -sSL --retry 3 --retry-delay 2 -w "%{http_code}" \
               -H "Authorization: Bearer ${GH_TOKEN}" \
               -H "Accept: application/vnd.github+json" \
               -H "X-GitHub-Api-Version: 2022-11-28" \
@@ -68,7 +89,7 @@ jobs:
             if [[ "$http_code" == "200" ]]; then
               json="$(cat "$tmp_body")"
             else
-              http_code="$(curl -sSL -w "%{http_code}" \
+              http_code="$(curl -sSL --retry 3 --retry-delay 2 -w "%{http_code}" \
                 -H "Authorization: Bearer ${GH_TOKEN}" \
                 -H "Accept: application/vnd.github+json" \
                 -H "X-GitHub-Api-Version: 2022-11-28" \
@@ -84,7 +105,7 @@ jobs:
 
             if [[ -z "$json" ]]; then
               echo "::warning::No release found or repo inaccessible for ${slug} (HTTP ${http_code})"
-              echo "- ${slug}: unavailable / no release" >> release_notes.md
+              echo "- ${slug}: unavailable / no release (HTTP ${http_code})" >> release_notes.md
               return 0
             fi
 
@@ -95,13 +116,20 @@ jobs:
 
             while IFS=$'\t' read -r name url; do
               [[ -z "$name" || -z "$url" ]] && continue
-              local safe_name
+              local safe_name staged_out
               safe_name="$(basename "$name")"
-              curl -fsSL \
+              safe_name="${safe_name//:/_}"
+              staged_out="${dest_dir}/${safe_name}"
+
+              if curl -fsSL --retry 3 --retry-delay 2 \
                 -H "Authorization: Bearer ${GH_TOKEN}" \
                 -H "Accept: application/octet-stream" \
-                "$url" -o "${dest_dir}/${safe_name}"
-              cp -f "${dest_dir}/${safe_name}" "bundle_assets/${label}__${safe_name}"
+                "$url" -o "$staged_out" && [[ -s "$staged_out" ]]; then
+                cp -f "$staged_out" "bundle_assets/${label}__${safe_name}"
+              else
+                echo "::warning::Skipped empty or failed download for ${slug}: ${safe_name}"
+                rm -f "$staged_out"
+              fi
             done < <(printf '%s' "$json" | jq -r '.assets[]? | [.name, .browser_download_url] | @tsv')
           }
 
@@ -115,7 +143,6 @@ jobs:
           fetch_repo "itsPLK/ps5-payload-manager" "payload-manager"
           fetch_repo "drakmor/nanoDNS" "nanodns"
 
-          # Exact-first file resolver with safe pattern fallbacks and exclusions
           resolve_asset() {
             local dir="$1"
             local exact_name="$2"
@@ -126,7 +153,7 @@ jobs:
 
             if [[ -n "$exact_name" ]]; then
               local exact_match
-              exact_match="$(find "$dir" -maxdepth 3 -type f -iname "$exact_name" | sort | head -n 1 || true)"
+              exact_match="$(find "$dir" -maxdepth 3 -type f -iname "$exact_name" -size +0c | sort | head -n 1 || true)"
               if [[ -n "$exact_match" ]]; then
                 printf '%s\n' "$exact_match"
                 return 0
@@ -135,14 +162,16 @@ jobs:
 
             if [[ -n "$fallback_pattern" ]]; then
               while IFS= read -r candidate; do
-                if [[ -n "$exclude_pattern" ]]; then
-                  if [[ "$(basename "$candidate")" == $exclude_pattern || "$(basename "$candidate")" == ${exclude_pattern^^} || "$(basename "$candidate")" == ${exclude_pattern,,} ]]; then
-                    continue
-                  fi
+                local base lower_base lower_excl
+                base="$(basename "$candidate")"
+                lower_base="${base,,}"
+                lower_excl="${exclude_pattern,,}"
+                if [[ -n "$exclude_pattern" && "$lower_base" == $lower_excl ]]; then
+                  continue
                 fi
                 printf '%s\n' "$candidate"
                 return 0
-              done < <(find "$dir" -maxdepth 3 -type f -iname "$fallback_pattern" | sort)
+              done < <(find "$dir" -maxdepth 3 -type f -iname "$fallback_pattern" -size +0c | sort)
             fi
 
             return 0
@@ -166,7 +195,7 @@ jobs:
             local src="$1"
             local root_name="$2"
             local sub_name="$3"
-            if [[ -n "$src" && -f "$src" ]]; then
+            if [[ -n "$src" && -s "$src" ]]; then
               cp -f "$src" "usb_stage/${root_name}"
               [[ -n "$sub_name" ]] && cp -f "$src" "usb_stage/ps5_autoloader/${sub_name}"
             else
@@ -195,19 +224,22 @@ jobs:
             echo "::warning::templates/shadowmount_config.ini missing in repository"
           fi
 
-          if [[ -n "$PS_ZIP" && -f "$PS_ZIP" ]]; then
+          if [[ -n "$PS_ZIP" && -s "$PS_ZIP" ]]; then
             mkdir -p tmp_ps
-            unzip -qo "$PS_ZIP" -d tmp_ps
-            PPSA_SRC="$(find tmp_ps -maxdepth 4 -type d -name 'PPSA99000' | head -n 1 || true)"
-            if [[ -n "$PPSA_SRC" ]]; then
-              rm -rf usb_stage/homebrew/PPSA99000
-              cp -r "$PPSA_SRC" usb_stage/homebrew/PPSA99000
-            else
-              extracted_items=(tmp_ps/*)
-              if (( ${#extracted_items[@]} > 0 )); then
-                mkdir -p usb_stage/homebrew/PPSA99000
-                cp -r "${extracted_items[@]}" usb_stage/homebrew/PPSA99000/
+            if unzip -qo "$PS_ZIP" -d tmp_ps; then
+              PPSA_SRC="$(find tmp_ps -maxdepth 4 -type d -name 'PPSA99000' | head -n 1 || true)"
+              if [[ -n "$PPSA_SRC" ]]; then
+                rm -rf usb_stage/homebrew/PPSA99000
+                cp -r "$PPSA_SRC" usb_stage/homebrew/PPSA99000
+              else
+                extracted_items=(tmp_ps/*)
+                if (( ${#extracted_items[@]} > 0 )); then
+                  mkdir -p usb_stage/homebrew/PPSA99000
+                  cp -r "${extracted_items[@]}" usb_stage/homebrew/PPSA99000/
+                fi
               fi
+            else
+              echo "::warning::Failed to unzip ProsperoStore archive: ${PS_ZIP}"
             fi
           fi
 
@@ -216,6 +248,7 @@ jobs:
             zip -rq ../bundle_assets/ps5-1300-usb-stage.zip .
           )
 
+          rm -f bundle_assets/SHA256SUMS.txt
           bundle_files=(bundle_assets/*)
           if (( ${#bundle_files[@]} > 0 )); then
             (
@@ -229,6 +262,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
+          shopt -s nullglob
+
           TAG="bundle-$(date -u +%Y%m%d)"
           assets=(bundle_assets/*)
 
@@ -237,12 +272,17 @@ jobs:
             exit 1
           fi
 
+          TARGET_ARGS=()
+          if git rev-parse --verify "HEAD^{commit}" >/dev/null 2>&1; then
+            TARGET_ARGS=(--target "$(git rev-parse HEAD)")
+          fi
+
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "${assets[@]}" --clobber
             gh release edit "$TAG" --notes-file release_notes.md
           else
             gh release create "$TAG" "${assets[@]}" \
-              --target "${GITHUB_SHA}" \
+              "${TARGET_ARGS[@]}" \
               --title "PS5 FW 13.00 Release Bundle (${TAG})" \
               --notes-file release_notes.md
           fi
