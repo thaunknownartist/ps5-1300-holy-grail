@@ -215,7 +215,9 @@ jobs:
             local sub_name="$3"
             if [[ -n "$src" && -s "$src" ]]; then
               cp -f "$src" "usb_stage/${root_name}"
-              [[ -n "$sub_name" ]] && cp -f "$src" "usb_stage/ps5_autoloader/${sub_name}"
+              if [[ -n "$sub_name" ]]; then
+                cp -f "$src" "usb_stage/ps5_autoloader/${sub_name}"
+              fi
             else
               echo "::notice::Matched asset not present for ${root_name} (source: ${src:-none})"
             fi
