@@ -1,6 +1,6 @@
 # PS5 Firmware 13.00 Jailbreak & FPKG Guide
 
-A practical all-in-one guide for setting up the PS5 firmware 13.00 release bundle (`AIO.zip`), configuring DNS and system update blocks first, activating a profile offline for Y2JB, triggering an entry point, loading payloads, staging files with `setup.bat` or `setup.sh`, and managing games, saves, patches, and homebrew.
+A practical all-in-one guide for setting up the PS5 firmware 13.00 release bundle (`AIO.zip` / `ps5-1300-usb-stage.zip`), configuring DNS and system update blocks first, activating a profile offline for Y2JB, triggering an entry point, loading payloads, staging files with `setup.bat` or `setup.sh`, and managing games, saves, patches, and homebrew.
 
 ## Table of Contents
 
@@ -103,7 +103,7 @@ The bundle tracks **14 upstream projects** across core jailbreak components, ent
      10. `patch-bundle-loader-prospero.elf` *(PS Patch System — must load before `neo-manager.elf`)*
      11. `neo-manager.elf` *(NeoEnabler)*
    - Keep `ShadowMountPlus` plugin files under `/data/OnionHEN/plugins/` and `/data/shadowmount/config.ini` restricted to homebrew and image locations, and avoid stacking conflicting patches or duplicate payload copies.
-   - **Cold Boot vs. Rest Mode:** Background payloads and listening web/ELF services may not persist cleanly across **Rest Mode** depending on firmware and entry state. After waking from Rest Mode, verify that required ports (`9021`, `8095`, `8082`, `23900`, `8765`) respond and re-load payloads if needed.
+   - **Cold Boot vs. Rest Mode:** Background payloads and listening web/ELF services may not persist cleanly across **Rest Mode** depending on firmware and entry state. After waking from Rest Mode, verify that required ports (`9021`, `8095`, `8082`, `9120`, `9180`, `23900`, `8765`) respond and re-load payloads if needed.
 
 **Before You Launch or Install:** Check each game's required firmware and backport/fakelib status before installing or launching on FW 13.00, and verify that any backports, `.pkg` files, or mounted images match your active `kstuff-ng` and `ShadowMountPlus` configuration.
 
@@ -154,7 +154,7 @@ The bundle tracks **14 upstream projects** across core jailbreak components, ent
 | ELF Loader | Port `9021` | Receives `.elf` payloads over your local network |
 | Dump Forge Web UI | `http://<PS5_IP>:8095` | See `DUMP.md` (`L2` / `R2` in PS5 browser to switch tabs) |
 | Garlic SaveMgr Web UI | `http://<PS5_IP>:8082` | See `GARLIC.md` (USB backups: `/mnt/usb0/garlic-backups`) |
-| PS5Upload Engine & Minion | Port `9120` (`AVA1`) / `http://127.0.0.1:9180` (Minion) | See `UPLOAD.md` (Docker Web UI: port `19113`) |
+| PS5Upload Engine, Minion & Web UI | Port `9120` (`AVA1`) / `http://127.0.0.1:9180` / Port `19113` | See `UPLOAD.md` (Internal helper ports: `9181`–`9187`; Docker Web UI: `19113`) |
 | PS Patch System Web UI | `http://<PS5_IP>:23900` | See `PATCHES.md` (XMLs: `/data/user/patches/xml_orbis` & `xml_prospero`) |
 | NeoEnabler Web UI | `http://<PS5_IP>:8765` | See `PATCHES.md` (Load `ps-patch-system` first; logs in `/data/neo-enabler/`) |
 | ShadowMountPlus & Plugins | `/data/shadowmount/config.ini`, `/data/OnionHEN/plugins/` | Keep paths clean and restricted to homebrew/image locations |
