@@ -1,6 +1,6 @@
 # PS5 Firmware 13.00 Jailbreak & FPKG Guide
 
-Simple all-in-one guide for setting up the PS5 firmware 13.00 bundle (`AIO.zip`), configuring DNS first, triggering an entry point, loading payloads, and running homebrew or FPKG titles.
+Simple all-in-one guide for setting up the PS5 firmware 13.00 bundle (`AIO.zip`), configuring DNS first, triggering an entry point, loading payloads, and managing games, saves, and homebrew.
 
 ## 1. Configure DNS First (Before Any Entry Point)
 
@@ -22,7 +22,7 @@ Set your PS5 DNS before opening entry points or exploits so you stay on firmware
 
 1. **Trigger your entry point:** Launch your configured entry method—such as **WebKit Autoloader** (`webkit-autoloader-installer.elf`) or **Y2JB** (`download0.dat` on YouTube `v01.000.030` for FW 12.60-13.20).
 2. **Load `kstuff` before `OnionHEN`:** Load `kstuff.elf` (`kstuff-ng`) first, then load `OnionHEN.elf` once per cold boot (`OnionHEN` requires `kstuff` to already be loaded and should not run alongside conflicting toolboxes).
-3. **Load supporting payloads as needed:** Include `pldmgr.elf`, `ps5upload.elf` (when present in the bundle), `dumpforge.elf` (when present in the bundle), `shadowmountplus.elf`, and `nanodns.elf` according to your `ps5_autoloader/autoload.txt` order. Keep `shadowmount` plugin files under `/data/OnionHEN/plugins/` and `/data/shadowmount/config.ini` restricted to homebrew paths.
+3. **Load supporting payloads as needed:** Include `pldmgr.elf`, `ps5upload.elf`, `dumpforge.elf`, `garlic-savemgr.elf`, `shadowmountplus.elf`, and `nanodns.elf` according to your `ps5_autoloader/autoload.txt` order. Keep `shadowmount` plugin files under `/data/OnionHEN/plugins/` and `/data/shadowmount/config.ini` restricted to homebrew paths.
 
 ## 4. How to Use Dump Forge
 
@@ -33,13 +33,21 @@ Set your PS5 DNS before opening entry points or exploits so you stay on firmware
 3. **Inspect & convert dumps:** Use **Storage** (Library and File Explorer) and **Convert** to inspect game metadata (`param.json`, required/backport firmware, embedded DLC) and convert between folders, images (`.exfat`, `.ffpkg`, `.ffpfs`, `.ffpfsc`), and packages without leaving temporary copies behind.
 4. **Compress assets or install `.pkg` files:** Use **Pack** for `zstd` or `LZ4` asset compression, and use the PS5 **Package installer** view (or **Connect** from a computer) to install `.pkg` / FPKG files over storage or the network.
 
-## 5. Install & Run Homebrew / FPKGs
+## 5. How to Use Garlic SaveMgr
 
-1. **Transfer & install via `PS5Upload` (optional network/companion method):** With your jailbreak and ELF loader (`port 9021`) active, load `ps5upload.elf` or connect from the `PS5Upload` app/web client using your PS5 IP to send/install `.pkg` / FPKG files, homebrew, and game folders.
+**Garlic SaveMgr** (`earthonion/garlic-savemgr`) lets you back up, restore, and manage decrypted PS5 and PS4 save data directly on the console or from a browser.
+
+1. **Load the payload:** Send `garlic-savemgr.elf` to your PS5 over port `9021` (or include it in `ps5_autoloader/autoload.txt`).
+2. **Open the interface:** Launch **Garlic SaveMgr** on your PS5 or open its web UI (`http://<PS5_IP>:8080` or the port displayed on launch) from any browser on your local network.
+3. **Back up & restore saves:** Select your user profile and game title, export decrypted save folders to internal storage or USB (`/mnt/usb0/`), and restore or re-import saves cleanly back to the selected user account.
+
+## 6. Install & Run Homebrew / FPKGs
+
+1. **Transfer & install via `PS5Upload`:** With your jailbreak and ELF loader (`port 9021`) active, load `ps5upload.elf` or connect from the `PS5Upload` app/web client using your PS5 IP to send and stream-install `.pkg` / FPKG files, homebrew, and game folders.
 2. **Install via `OnionHEN Toolbox` or `Dump Forge`:** Open **OnionHEN Toolbox -> File Browser** (or **Dump Forge**) to install `.pkg` / FPKG files with `kstuff-ng` active, and use the toolbox for system options like fan control.
 3. **Launch homebrew:** Open **ProsperoStore (`PPSA99000`)** from `homebrew/PPSA99000` on the home screen to browse and run homebrew apps.
 
-## 6. Upstream Sources & Credits
+## 7. Upstream Sources & Credits
 
 - **OnionHEN:** [aydencharles/onionHEN](https://github.com/aydencharles/onionHEN) — `aydencharles`
 - **kstuff-ng:** [EchoStretch/kstuff-ng](https://github.com/EchoStretch/kstuff-ng) — `EchoStretch` (with `sleirsgoevy` & contributors)
@@ -52,3 +60,4 @@ Set your PS5 DNS before opening entry points or exploits so you stay on firmware
 - **nanoDNS:** [drakmor/nanoDNS](https://github.com/drakmor/nanoDNS) — `drakmor`
 - **PS5Upload:** [phantomptr/ps5upload](https://github.com/phantomptr/ps5upload) — `phantomptr`
 - **Dump Forge:** [quer3q/ps5-dump-forge](https://github.com/quer3q/ps5-dump-forge) — `quer3q`
+- **Garlic SaveMgr:** [earthonion/garlic-savemgr](https://github.com/earthonion/garlic-savemgr) — `earthonion`
