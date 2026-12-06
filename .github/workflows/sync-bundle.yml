@@ -175,6 +175,8 @@ jobs:
             "phantomptr/ps5upload|ps5upload|PS5Upload|phantomptr|10"
             "quer3q/ps5-dump-forge|dump-forge|Dump Forge|quer3q|11"
             "earthonion/garlic-savemgr|garlic-savemgr|Garlic SaveMgr|earthonion|12"
+            "illusionyy/ps-patch-system|ps-patch-system|PS Patch System|illusionyy|13"
+            "gasb07/NeoEnabler|neoenabler|NeoEnabler|gasb07|14"
           )
 
           active_jobs=0
@@ -242,6 +244,8 @@ jobs:
           PU_ELF="$(resolve_asset "raw_assets/ps5upload" "ps5upload.elf" "*ps5upload*.elf" "")"
           DF_ELF="$(resolve_asset "raw_assets/dump-forge" "dumpforge.elf" "*dump*forge*.elf" "")"
           GS_ELF="$(resolve_asset "raw_assets/garlic-savemgr" "garlic-savemgr.elf" "*garlic*savemgr*.elf" "")"
+          PS_PATCH_ELF="$(resolve_asset "raw_assets/ps-patch-system" "patch-bundle-loader-prospero.elf" "*patch*prospero*.elf" "*orbis*")"
+          NEO_ELF="$(resolve_asset "raw_assets/neoenabler" "neo-manager.elf" "*neo*manager*.elf" "")"
           Y2_DAT="$(resolve_asset "raw_assets/y2jb-autoloader" "download0.dat" "download0*.dat" "")"
           PS_ZIP="$(resolve_asset "raw_assets/prosperostore" "PPSA99000.zip" "*PPSA99000*.zip" "")"
 
@@ -272,6 +276,8 @@ jobs:
           stage_payload "$PU_ELF" "ps5upload.elf" "ps5upload.elf"
           stage_payload "$DF_ELF" "dumpforge.elf" "dumpforge.elf"
           stage_payload "$GS_ELF" "garlic-savemgr.elf" "garlic-savemgr.elf"
+          stage_payload "$PS_PATCH_ELF" "patch-bundle-loader-prospero.elf" "patch-bundle-loader-prospero.elf"
+          stage_payload "$NEO_ELF" "neo-manager.elf" "neo-manager.elf"
           stage_payload "$Y2_DAT" "download0.dat" ""
 
           if [[ -f "templates/autoload.txt" ]]; then
@@ -393,7 +399,7 @@ jobs:
           for item in "${release_items[@]}"; do
             [[ -f "$item" ]] || continue
             base="$(basename "$item")"
-            safe_base="${base//|/\\|}"
+            safe_base="${base//|/\|}"
             bytes="$(stat -c '%s' "$item")"
             human_size="$(numfmt --to=iec-i --suffix=B "$bytes" 2>/dev/null || echo "${bytes} B")"
             digest="$(sha256sum "$item" | awk '{print $1}')"
