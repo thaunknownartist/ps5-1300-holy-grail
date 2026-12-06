@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# PS5 Firmware 13.00 AIO Bundle - Cross-Platform Staging Utility (Linux / macOS)
+# PS5 Firmware 13.00 AIO Bundle - Staging & USB Utility (Linux / macOS)
 # Repository: thaunknownartist/ps5-1300-holy-grail
 
 DEFAULT_REPO="thaunknownartist/ps5-1300-holy-grail"
@@ -9,7 +9,6 @@ REPO="${PS5_BUNDLE_REPO:-$DEFAULT_REPO}"
 TARGET_DIR="./ps5_usb_stage"
 ARCHIVE_PATH=""
 AUTO_FETCH=1
-NO_AUTO_FETCH=0
 DRY_RUN=0
 FORCE=0
 SKIP_SHA=0
@@ -18,7 +17,6 @@ NO_PROMPT=0
 LIST_ONLY=0
 USB_SCAN=0
 
-# Terminal styling (auto-disabled when stdout is not a TTY or NO_COLOR is set)
 if [[ -t 1 && -z "${NO_COLOR:-}" ]]; then
     C_RESET=$'\033[0m'
     C_BOLD=$'\033[1m'
@@ -39,14 +37,16 @@ else
     C_CYAN=""
 fi
 
-log_info()    { printf '%b[INFO]%b %s\n' "${C_CYAN}${C_BOLD}" "${C_RESET}" "$*"; }
-log_ok()      { printf '%b[OK]%b   %s\n' "${C_GREEN}${C_BOLD}" "${C_RESET}" "$*"; }
-log_warn()    { printf '%b[WARN]%b %s\n' "${C_YELLOW}${C_BOLD}" "${C_RESET}" "$*" >&2; }
-log_error()   { printf '%b[ERR]%b  %s\n' "${C_RED}${C_BOLD}" "${C_RESET}" "$*" >&2; }
-log_dryrun()  { printf '%b[DRY]%b  %s\n' "${C_BLUE}${C_BOLD}" "${C_RESET}" "$*"; }
+log_info()   { printf '%b[INFO]%b %s\n' "${C_CYAN}${C_BOLD}" "${C_RESET}" "$*"; }
+log_ok()     { printf '%b[OK]%b   %s\n' "${C_GREEN}${C_BOLD}" "${C_RESET}" "$*"; }
+log_warn()   { printf '%b[WARN]%b %s\n' "${C_YELLOW}${C_BOLD}" "${C_RESET}" "$*" >&2; }
+log_error()  { printf '%b[ERR]%b  %s\n' "${C_RED}${C_BOLD}" "${C_RESET}" "$*" >&2; }
+log_dryrun() { printf '%b[DRY]%b  %s\n' "${C_BLUE}${C_BOLD}" "${C_RESET}" "$*"; }
 
 print_banner() {
-    [[ "$NO_PROMPT" -eq 1 ]] && return 0
+    if [[ "$NO_PROMPT" -eq 1 ]]; then
+        return 0
+    fi
     printf '%b' "${C_CYAN}${C_BOLD}"
     cat <<'BANNER'
 ======================================================================
@@ -58,6 +58,9 @@ BANNER
 
 format_bytes() {
     local bytes="${1:-0}"
+    if ! [[ "$bytes" =~ ^[0-9]+$ ]]; then
+        bytes=0
+    fi
     if command -v numfmt >/dev/null 2>&1; then
         numfmt --to=iec-i --suffix=B "$bytes" 2>/dev/null || printf '%s B' "$bytes"
     elif [[ "$bytes" -ge 1048576 ]]; then
@@ -69,6 +72,119 @@ format_bytes() {
     fi
 }
 
+get_file_size() {
+    local file_path="$1"
+    local sz=0
+    if [[ -f "$file_path" ]] && command -v stat >/dev/null 2>&1; then
+        sz="$(stat -c '%s' "$file_path" 2>/dev/null || stat -f '%z' "$file_path" 2>/dev/null || echo 0)"
+    fi
+    if [[ "$sz" =~ ^[0-9]+$ ]]; then
+        printf '%s' "$sz"
+    else
+        printf '0'
+    fi
+}
+
+get_dir_size() {
+    local dir_path="$1"
+    local total=0
+    if [[ -d "$dir_path" ]]; then
+        while IFS= read -r -d '' f; do
+            local fs
+            fs="$(get_file_size "$f")"
+            total=$((total + fs))
+        done < <(find "$dir_path" -type f -print0 2>/dev/null || true)
+    fi
+    printf '%s' "$total"
+}
+
+get_avail_bytes() {
+    local check_path="$1"
+    local probe="$check_path"
+    while [[ ! -e "$probe" && "$probe" != "/" ]]; do
+        probe="$(dirname "$probe")"
+    done
+    if command -v df >/dev/null 2>&1; then
+        local avail_kb
+        avail_kb="$(df -k "$probe" 2>/dev/null | awk 'NR==2 {print $4}' || true)"
+        if [[ "$avail_kb" =~ ^[0-9]+$ ]]; then
+            printf '%s' "$((avail_kb * 1024))"
+            return 0
+        fi
+    fi
+    printf '0'
+}
+
+is_removable_mount() {
+    local path_to_check="$1"
+    local parent_dir base_name resolved
+    parent_dir="$(cd "$(dirname "$path_to_check")" 2>/dev/null && pwd || dirname "$path_to_check")"
+    base_name="$(basename "$path_to_check")"
+    resolved="${parent_dir}/${base_name}"
+
+    case "$resolved" in
+        /media/*|/run/media/*|/mnt/*|/Volumes/*)
+            return 0
+            ;;
+    esac
+
+    if command -v lsblk >/dev/null 2>&1; then
+        while IFS= read -r line; do
+            [[ -z "$line" ]] && continue
+            local rm_flag mp
+            rm_flag="$(printf '%s' "$line" | awk '{print $1}')"
+            mp="$(printf '%s' "$line" | awk '{$1=""; sub(/^[[:space:]]+/, ""); print}')"
+            if [[ "$rm_flag" == "1" && -n "$mp" ]]; then
+                if [[ "$resolved" == "$mp" || "$resolved" == "$mp"/* ]]; then
+                    return 0
+                fi
+            fi
+        done < <(lsblk -rno RM,MOUNTPOINT 2>/dev/null || true)
+    fi
+    return 1
+}
+
+check_target_capacity() {
+    local dest="$1"
+    local needed_bytes="$2"
+    if ! [[ "$needed_bytes" =~ ^[0-9]+$ ]] || [[ "$needed_bytes" -le 0 ]]; then
+        return 0
+    fi
+    local avail_bytes
+    avail_bytes="$(get_avail_bytes "$dest")"
+    if [[ "$avail_bytes" -gt 0 && "$avail_bytes" -lt "$needed_bytes" ]]; then
+        log_error "Insufficient free space at target '$dest': need $(format_bytes "$needed_bytes"), only $(format_bytes "$avail_bytes") available."
+        return 1
+    fi
+    return 0
+}
+
+confirm_usb_write() {
+    local dest="$1"
+    local needed_bytes="${2:-0}"
+    if ! is_removable_mount "$dest"; then
+        return 0
+    fi
+    local avail_bytes
+    avail_bytes="$(get_avail_bytes "$dest")"
+    log_warn "Target '$dest' is a removable/USB mount (free: $(format_bytes "$avail_bytes"), needed: $(format_bytes "$needed_bytes"))."
+    if [[ "$DRY_RUN" -eq 1 || "$FORCE" -eq 1 || "$NO_PROMPT" -eq 1 || ! -t 0 ]]; then
+        return 0
+    fi
+    printf 'Write PS5 FW 13.00 bundle files to removable target [%s]? [y/N]: ' "$dest"
+    local ans=""
+    IFS= read -r ans || true
+    case "$ans" in
+        [yY]|[yY][eE][sS])
+            return 0
+            ;;
+        *)
+            log_warn "Aborted write to removable target: $dest"
+            return 1
+            ;;
+    esac
+}
+
 discover_usb_mounts() {
     local found_mounts=()
     local os_name
@@ -78,7 +194,7 @@ discover_usb_mounts() {
         if command -v lsblk >/dev/null 2>&1; then
             while IFS= read -r line; do
                 [[ -z "$line" ]] && continue
-                local rm_flag mountpoint fstype label
+                local rm_flag mountpoint fstype
                 rm_flag="$(printf '%s' "$line" | awk '{print $1}')"
                 fstype="$(printf '%s' "$line" | awk '{print $2}')"
                 mountpoint="$(printf '%s' "$line" | awk '{$1=""; $2=""; sub(/^[[:space:]]+/, ""); print}')"
@@ -107,7 +223,9 @@ discover_usb_mounts() {
                 [[ -z "$vol" || ! -d "$vol" ]] && continue
                 local vol_name
                 vol_name="$(basename "$vol")"
-                [[ "$vol_name" == "Macintosh HD" || "$vol_name" == "Macintosh HD - Data" ]] && continue
+                if [[ "$vol_name" == "Macintosh HD" || "$vol_name" == "Macintosh HD - Data" ]]; then
+                    continue
+                fi
                 local fs="apfs/exfat"
                 if command -v diskutil >/dev/null 2>&1; then
                     fs="$(diskutil info "$vol" 2>/dev/null | awk -F': *' '/File System Personality|Type \(Bundle\)/ {print $2; exit}' || echo volume)"
@@ -117,7 +235,9 @@ discover_usb_mounts() {
         fi
     fi
 
-    printf '%s\n' "${found_mounts[@]:-}"
+    if [[ "${#found_mounts[@]}" -gt 0 ]]; then
+        printf '%s\n' "${found_mounts[@]}"
+    fi
 }
 
 run_usb_scan_and_select() {
@@ -139,12 +259,10 @@ run_usb_scan_and_select() {
         local mpath="${entry%%|*}"
         local mfs="${entry##*|}"
         local avail_human="n/a"
-        if command -v df >/dev/null 2>&1; then
-            local avail_kb
-            avail_kb="$(df -k "$mpath" 2>/dev/null | awk 'NR==2 {print $4}' || true)"
-            if [[ "$avail_kb" =~ ^[0-9]+$ ]]; then
-                avail_human="$(format_bytes "$((avail_kb * 1024))")"
-            fi
+        local avail_b
+        avail_b="$(get_avail_bytes "$mpath")"
+        if [[ "$avail_b" -gt 0 ]]; then
+            avail_human="$(format_bytes "$avail_b")"
         fi
         printf '  %b[%d]%b %s  %b(%s, free: %s)%b\n' "${C_BOLD}" "$idx" "${C_RESET}" "$mpath" "${C_DIM}" "$mfs" "$avail_human" "${C_RESET}"
         idx=$((idx + 1))
@@ -170,19 +288,32 @@ run_usb_scan_and_select() {
 
 print_summary() {
     local mode_label="Stage"
-    [[ "$VERIFY_ONLY" -eq 1 ]] && mode_label="Verify Only"
-    [[ "$LIST_ONLY" -eq 1 ]] && mode_label="List Archive"
-    [[ "$USB_SCAN" -eq 1 ]] && mode_label="${mode_label} + USB Scan"
-    [[ "$DRY_RUN" -eq 1 ]] && mode_label="${mode_label} (Dry-Run)"
+    if [[ "$VERIFY_ONLY" -eq 1 ]]; then
+        mode_label="Verify Only"
+    elif [[ "$LIST_ONLY" -eq 1 ]]; then
+        mode_label="List Archive"
+    fi
+    if [[ "$USB_SCAN" -eq 1 ]]; then
+        mode_label="${mode_label} + USB Scan"
+    fi
+    if [[ "$DRY_RUN" -eq 1 ]]; then
+        mode_label="${mode_label} (Dry-Run)"
+    fi
 
     local auto_fetch_label="On (default)"
-    [[ "$NO_AUTO_FETCH" -eq 1 || "$AUTO_FETCH" -eq 0 ]] && auto_fetch_label="Off"
+    if [[ "$AUTO_FETCH" -eq 0 ]]; then
+        auto_fetch_label="Off"
+    fi
 
     local force_label="No (skip existing)"
-    [[ "$FORCE" -eq 1 ]] && force_label="Yes (overwrite)"
+    if [[ "$FORCE" -eq 1 ]]; then
+        force_label="Yes (overwrite)"
+    fi
 
     local sha_label="Enabled"
-    [[ "$SKIP_SHA" -eq 1 ]] && sha_label="Skipped"
+    if [[ "$SKIP_SHA" -eq 1 ]]; then
+        sha_label="Skipped"
+    fi
 
     local archive_label="${ARCHIVE_PATH:-<local check / auto-fetch>}"
 
@@ -236,12 +367,10 @@ while [[ $# -gt 0 ]]; do
             ;;
         --auto-fetch)
             AUTO_FETCH=1
-            NO_AUTO_FETCH=0
             shift
             ;;
         --no-auto-fetch)
             AUTO_FETCH=0
-            NO_AUTO_FETCH=1
             shift
             ;;
         --repo)
@@ -288,7 +417,7 @@ normalize_autoload() {
     local autoload_file="$1"
     if [[ -f "$autoload_file" ]]; then
         if [[ "$DRY_RUN" -eq 1 ]]; then
-            log_dryrun "Normalize LF line endings on $autoload_file"
+            log_dryrun "Would normalize LF line endings on $autoload_file"
         else
             tr -d '\r' < "$autoload_file" > "${autoload_file}.tmp" && mv "${autoload_file}.tmp" "$autoload_file"
             log_ok "Normalized LF line endings: $autoload_file"
@@ -376,7 +505,7 @@ auto_fetch_release() {
 
     local release_json
     if ! release_json="$(curl -fsSL -H "Accept: application/vnd.github+json" "$api_url")"; then
-        log_error "Failed to query GitHub releases API for ${REPO}"
+        log_warn "Failed to query GitHub releases API for ${REPO} (check network connectivity or GitHub API rate limits)"
         return 1
     fi
 
@@ -413,7 +542,7 @@ auto_fetch_release() {
     fi
 
     if [[ -z "$asset_url" ]]; then
-        log_error "No AIO.zip or ps5-1300-usb-stage.zip release asset found in ${REPO}"
+        log_warn "No AIO.zip or ps5-1300-usb-stage.zip release asset found in ${REPO}"
         return 1
     fi
 
@@ -434,29 +563,114 @@ auto_fetch_release() {
     else
         curl_progress=(-sS)
     fi
-    curl -fSL "${curl_progress[@]}" "$asset_url" -o "$downloaded_archive"
+    if ! curl -fSL "${curl_progress[@]}" "$asset_url" -o "$downloaded_archive"; then
+        rm -f "$downloaded_archive"
+        log_warn "Failed to download ${asset_name} from ${REPO}"
+        return 1
+    fi
 
     if [[ -n "$sums_url" && "$sums_url" != "null" ]]; then
         local downloaded_sums="${dest_dir}/SHA256SUMS.txt"
         log_info "Downloading SHA256SUMS.txt..."
-        curl -fsSL "$sums_url" -o "$downloaded_sums"
-        verify_checksums "$downloaded_sums" "$dest_dir"
+        if curl -fsSL "$sums_url" -o "$downloaded_sums"; then
+            verify_checksums "$downloaded_sums" "$dest_dir"
+        else
+            log_warn "Could not download SHA256SUMS.txt; proceeding with archive extraction"
+        fi
     fi
 
     ARCHIVE_PATH="$downloaded_archive"
     log_ok "Auto-fetched archive ready: $ARCHIVE_PATH"
+    return 0
+}
+
+render_dry_run_preview() {
+    local extract_dir="$1"
+    local dest_dir="$2"
+
+    log_dryrun "Dry-run preview mode active — no directories created and no files written to: $dest_dir"
+    printf '\n%bPlanned Staging Operations (force=%s):%b\n' "${C_BOLD}" "$FORCE" "${C_RESET}"
+
+    local total_entries=0
+    local will_copy=0
+    local will_skip=0
+    local total_bytes=0
+    local sample_limit=200
+    local shown_entries=0
+
+    while IFS= read -r -d '' src_file; do
+        total_entries=$((total_entries + 1))
+        local rel_path="${src_file#${extract_dir}/}"
+        local dest_file="${dest_dir}/${rel_path}"
+        local fsize
+        fsize="$(get_file_size "$src_file")"
+
+        if [[ -e "$dest_file" && "$FORCE" -eq 0 ]]; then
+            will_skip=$((will_skip + 1))
+            if [[ "$shown_entries" -lt "$sample_limit" ]]; then
+                printf '  %b[SKIP]%b %s  %b(exists; pass -f to overwrite)%b\n' "${C_YELLOW}" "${C_RESET}" "$rel_path" "${C_DIM}" "${C_RESET}"
+                shown_entries=$((shown_entries + 1))
+            fi
+        elif [[ -e "$dest_file" && "$FORCE" -eq 1 ]]; then
+            will_copy=$((will_copy + 1))
+            total_bytes=$((total_bytes + fsize))
+            if [[ "$shown_entries" -lt "$sample_limit" ]]; then
+                printf '  %b[OVERWRITE]%b %s  %b(%s)%b\n' "${C_BLUE}" "${C_RESET}" "$rel_path" "${C_DIM}" "$(format_bytes "$fsize")" "${C_RESET}"
+                shown_entries=$((shown_entries + 1))
+            fi
+        else
+            will_copy=$((will_copy + 1))
+            total_bytes=$((total_bytes + fsize))
+            if [[ "$shown_entries" -lt "$sample_limit" ]]; then
+                printf '  %b[CREATE]%b %s  %b(%s)%b\n' "${C_GREEN}" "${C_RESET}" "$rel_path" "${C_DIM}" "$(format_bytes "$fsize")" "${C_RESET}"
+                shown_entries=$((shown_entries + 1))
+            fi
+        fi
+    done < <(find "$extract_dir" -type f -print0 | sort -z || true)
+
+    if [[ "$total_entries" -gt "$shown_entries" ]]; then
+        printf '  %b... and %d more file(s) not listed individually%b\n' "${C_DIM}" "$((total_entries - shown_entries))" "${C_RESET}"
+    fi
+
+    printf '\n%bDry-Run Summary:%b %d file(s) scanned | %d to copy/overwrite (%s) | %d skipped\n' \
+        "${C_BOLD}" "${C_RESET}" "$total_entries" "$will_copy" "$(format_bytes "$total_bytes")" "$will_skip"
+
+    local avail_b
+    avail_b="$(get_avail_bytes "$dest_dir")"
+    if [[ "$avail_b" -gt 0 ]]; then
+        log_dryrun "Target available space: $(format_bytes "$avail_b") | Estimated write: $(format_bytes "$total_bytes")"
+    fi
+
+    if [[ -f "${extract_dir}/ps5_autoloader/autoload.txt" ]]; then
+        log_dryrun "Would normalize LF line endings on ${dest_dir}/ps5_autoloader/autoload.txt"
+    fi
 }
 
 interactive_menu() {
-    [[ "$NO_PROMPT" -eq 1 || ! -t 0 ]] && return 0
+    if [[ "$NO_PROMPT" -eq 1 || ! -t 0 ]]; then
+        return 0
+    fi
 
     while true; do
         print_summary
+        local af_state="OFF"
+        if [[ "$AUTO_FETCH" -eq 1 ]]; then
+            af_state="ON"
+        fi
+        local force_state="OFF"
+        if [[ "$FORCE" -eq 1 ]]; then
+            force_state="ON"
+        fi
+        local dry_state="OFF"
+        if [[ "$DRY_RUN" -eq 1 ]]; then
+            dry_state="ON"
+        fi
+
         printf '  %b[1]%b Stage release bundle to target (%s)\n' "${C_BOLD}" "${C_RESET}" "$TARGET_DIR"
         printf '  %b[2]%b Scan & select USB drive (--usb-scan)\n' "${C_BOLD}" "${C_RESET}"
-        printf '  %b[3]%b Toggle Auto-Fetch from GitHub (%s)\n' "${C_BOLD}" "${C_RESET}" "$([[ "$AUTO_FETCH" -eq 1 && "$NO_AUTO_FETCH" -eq 0 ]] && echo "ON" || echo "OFF")"
-        printf '  %b[4]%b Toggle Force Overwrite (%s)\n' "${C_BOLD}" "${C_RESET}" "$([[ "$FORCE" -eq 1 ]] && echo "ON" || echo "OFF")"
-        printf '  %b[5]%b Toggle Dry-Run Preview (%s)\n' "${C_BOLD}" "${C_RESET}" "$([[ "$DRY_RUN" -eq 1 ]] && echo "ON" || echo "OFF")"
+        printf '  %b[3]%b Toggle Auto-Fetch from GitHub (%s)\n' "${C_BOLD}" "${C_RESET}" "$af_state"
+        printf '  %b[4]%b Toggle Force Overwrite (%s)\n' "${C_BOLD}" "${C_RESET}" "$force_state"
+        printf '  %b[5]%b Toggle Dry-Run Preview (%s)\n' "${C_BOLD}" "${C_RESET}" "$dry_state"
         printf '  %b[6]%b Verify existing target directory (%s)\n' "${C_BOLD}" "${C_RESET}" "$TARGET_DIR"
         printf '  %b[7]%b Change target directory manually\n' "${C_BOLD}" "${C_RESET}"
         printf '  %b[q]%b Quit\n' "${C_BOLD}" "${C_RESET}"
@@ -472,13 +686,7 @@ interactive_menu() {
                 run_usb_scan_and_select 1 || true
                 ;;
             3)
-                if [[ "$AUTO_FETCH" -eq 1 && "$NO_AUTO_FETCH" -eq 0 ]]; then
-                    AUTO_FETCH=0
-                    NO_AUTO_FETCH=1
-                else
-                    AUTO_FETCH=1
-                    NO_AUTO_FETCH=0
-                fi
+                AUTO_FETCH=$((AUTO_FETCH == 1 ? 0 : 1))
                 ;;
             4)
                 FORCE=$((FORCE == 1 ? 0 : 1))
@@ -507,6 +715,16 @@ interactive_menu() {
                 ;;
         esac
     done
+}
+
+find_local_archive() {
+    for candidate in "./AIO.zip" "./ps5-1300-usb-stage.zip"; do
+        if [[ -f "$candidate" ]]; then
+            printf '%s' "$candidate"
+            return 0
+        fi
+    done
+    return 1
 }
 
 print_banner
@@ -540,21 +758,23 @@ cleanup() {
 }
 trap cleanup EXIT
 
-if [[ -z "$ARCHIVE_PATH" ]]; then
-    for candidate in "./AIO.zip" "./ps5-1300-usb-stage.zip"; do
-        if [[ -f "$candidate" ]]; then
-            ARCHIVE_PATH="$candidate"
-            break
+if [[ -z "$ARCHIVE_PATH" && "$AUTO_FETCH" -eq 1 ]]; then
+    if ! auto_fetch_release "$TMP_WORK"; then
+        if local_fb="$(find_local_archive)"; then
+            ARCHIVE_PATH="$local_fb"
+            log_warn "Falling back to local archive after auto-fetch failure: $ARCHIVE_PATH"
         fi
-    done
+    fi
 fi
 
-if [[ -z "$ARCHIVE_PATH" && "$AUTO_FETCH" -eq 1 && "$NO_AUTO_FETCH" -eq 0 ]]; then
-    auto_fetch_release "$TMP_WORK"
+if [[ -z "$ARCHIVE_PATH" ]]; then
+    if local_fb="$(find_local_archive)"; then
+        ARCHIVE_PATH="$local_fb"
+    fi
 fi
 
 if [[ -z "$ARCHIVE_PATH" || ! -f "$ARCHIVE_PATH" ]]; then
-    log_error "No archive found. Place AIO.zip or ps5-1300-usb-stage.zip here, pass -a <archive>, or enable auto-fetch."
+    log_error "No archive found. Place AIO.zip or ps5-1300-usb-stage.zip here, pass -a <archive>, or check network access for auto-fetch."
     exit 1
 fi
 
@@ -572,7 +792,10 @@ fi
 EXTRACT_DIR="${TMP_WORK}/extracted"
 mkdir -p "$EXTRACT_DIR"
 log_info "Extracting archive: $ARCHIVE_PATH"
-unzip -q "$ARCHIVE_PATH" -d "$EXTRACT_DIR"
+if ! unzip -q "$ARCHIVE_PATH" -d "$EXTRACT_DIR"; then
+    log_error "Failed to extract archive: $ARCHIVE_PATH"
+    exit 1
+fi
 
 if [[ -f "${EXTRACT_DIR}/SHA256SUMS.txt" ]]; then
     verify_checksums "${EXTRACT_DIR}/SHA256SUMS.txt" "$EXTRACT_DIR"
@@ -581,13 +804,24 @@ elif [[ -f "$(dirname "$ARCHIVE_PATH")/SHA256SUMS.txt" ]]; then
 fi
 
 if [[ "$DRY_RUN" -eq 1 ]]; then
-    log_dryrun "Would stage extracted files from $EXTRACT_DIR into $TARGET_DIR (force=${FORCE})"
-    find "$EXTRACT_DIR" -maxdepth 4 -ls
-    normalize_autoload "${EXTRACT_DIR}/ps5_autoloader/autoload.txt"
+    render_dry_run_preview "$EXTRACT_DIR" "$TARGET_DIR"
     exit 0
 fi
 
-mkdir -p "$TARGET_DIR"
+extracted_bytes="$(get_dir_size "$EXTRACT_DIR")"
+if ! check_target_capacity "$TARGET_DIR" "$extracted_bytes"; then
+    exit 1
+fi
+
+if ! confirm_usb_write "$TARGET_DIR" "$extracted_bytes"; then
+    exit 1
+fi
+
+if ! mkdir -p "$TARGET_DIR"; then
+    log_error "Failed to create or access target directory: $TARGET_DIR"
+    exit 1
+fi
+
 if command -v rsync >/dev/null 2>&1; then
     if [[ "$FORCE" -eq 1 ]]; then
         rsync -a "$EXTRACT_DIR/" "$TARGET_DIR/"
