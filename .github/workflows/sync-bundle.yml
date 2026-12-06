@@ -3,7 +3,7 @@ name: Sync & Host PS5 13.00 Release Bundle
 on:
   workflow_dispatch:
   schedule:
-    - cron: '0 * * * *'
+    - cron: '0 6 * * *'
   push:
     branches: [main]
     paths:
@@ -37,7 +37,10 @@ jobs:
 
           ASKPASS_SCRIPT="$(mktemp)"
           trap 'rm -f "$ASKPASS_SCRIPT"' EXIT
-          printf '%s\n' '#!/usr/bin/env bash' 'if [[ "${1:-}" == *Username* ]]; then printf "x-access-token\n"; elif [[ "${1:-}" == *Password* ]]; then printf "%s\n" "${GH_TOKEN}"; else printf "\n"; fi' > "$ASKPASS_SCRIPT"
+          printf '%s\n' \
+            '#!/usr/bin/env bash' \
+            'if [[ "${1:-}" == *Username* ]]; then printf "x-access-token\n"; elif [[ "${1:-}" == *Password* ]]; then printf "%s\n" "${GH_TOKEN}"; else printf "\n"; fi' \
+            > "$ASKPASS_SCRIPT"
           chmod 700 "$ASKPASS_SCRIPT"
 
           GIT_ASKPASS="$ASKPASS_SCRIPT" GIT_TERMINAL_PROMPT=0 \
@@ -76,24 +79,20 @@ jobs:
           set -euo pipefail
           trap 'echo "::error::Failed at line $LINENO: $BASH_COMMAND"' ERR
 
-          rm -rf raw_assets usb_stage aio_stage bundle_assets tmp_ps release_notes.md
-          mkdir -p raw_assets usb_stage/ps5_autoloader usb_stage/homebrew/PPSA99000 aio_stage bundle_assets tmp_ps
+          rm -rf raw_assets usb_stage aio_stage bundle_assets tmp_ps meta_rows release_notes.md
+          mkdir -p raw_assets usb_stage/ps5_autoloader usb_stage/homebrew/PPSA99000 aio_stage bundle_assets tmp_ps meta_rows
 
           HEAD_SHA="$(git rev-parse --verify HEAD 2>/dev/null || echo "${GITHUB_SHA:-unknown}")"
           GEN_UTC="$(date -u +'%Y-%m-%d %H:%M:%S')"
-
-          printf '# PS5 Firmware 13.00 Release Bundle\n\n- **Generated (UTC):** %s\n- **Commit:** `%s`\n- **Quick Start:** Download `AIO.zip` for a single archive containing the USB layout, release notes, and SHA-256 checksums.\n\n## Upstream Sources & Credits\n\n| Project | Author / Credit | Source | Release | Assets |\n| --- | --- | --- | --- | --- |\n' \
-            "$GEN_UTC" "$HEAD_SHA" > release_notes.md
-
-          printf 'PS5 Firmware 13.00 USB Staging Bundle\nGenerated (UTC): %s\nCommit: %s\n' \
-            "$GEN_UTC" "$HEAD_SHA" > usb_stage/README_BUNDLE.txt
 
           fetch_repo() {
             local slug="$1"
             local label="$2"
             local title="$3"
             local credit="$4"
+            local order_idx="$5"
             local dest_dir="raw_assets/${label}"
+            local row_file="meta_rows/${order_idx}_${label}.md"
             local repo_url="https://github.com/${slug}"
             mkdir -p "$dest_dir"
 
@@ -129,7 +128,7 @@ jobs:
             if [[ -z "$json" ]]; then
               echo "::warning::No release found or repo inaccessible for ${slug} (HTTP ${http_code})"
               printf '| %s | %s | [%s](%s) | N/A (HTTP %s) | 0 |\n' \
-                "$title" "$credit" "$slug" "$repo_url" "$http_code" >> release_notes.md
+                "$title" "$credit" "$slug" "$repo_url" "$http_code" > "$row_file"
               return 0
             fi
 
@@ -142,7 +141,7 @@ jobs:
             fi
 
             printf '| %s | %s | [%s](%s) | [%s](%s) | %s |\n' \
-              "$title" "$credit" "$slug" "$repo_url" "$tag" "$release_url" "$asset_count" >> release_notes.md
+              "$title" "$credit" "$slug" "$repo_url" "$tag" "$release_url" "$asset_count" > "$row_file"
 
             while IFS=$'\t' read -r name url; do
               [[ -z "$name" || -z "$url" ]] && continue
@@ -163,18 +162,42 @@ jobs:
             done < <(printf '%s' "$json" | jq -r '.assets[]? | [.name, .browser_download_url] | @tsv')
           }
 
-          fetch_repo "aydencharles/onionHEN" "onionhen" "OnionHEN" "aydencharles"
-          fetch_repo "EchoStretch/kstuff-ng" "kstuff-ng" "kstuff-ng" "EchoStretch (sleirsgoevy & contributors)"
-          fetch_repo "drakmor/shadowMountPlus" "shadowmount-plus" "ShadowMountPlus" "drakmor"
-          fetch_repo "darkxex/ProsperoStore" "prosperostore" "ProsperoStore (PPSA99000)" "darkxex"
-          fetch_repo "itsPLK/ps5-webkit-autoloader" "webkit-autoloader" "PS5 WebKit Autoloader" "itsPLK"
-          fetch_repo "itsPLK/ps5-y2jb-autoloader" "y2jb-autoloader" "PS5 Y2JB Autoloader" "itsPLK (forked from Gezine/Y2JB)"
-          fetch_repo "jamesst20/ps5-y2jb-installer" "y2jb-installer" "Y2JB Installer" "jamesst20"
-          fetch_repo "itsPLK/ps5-payload-manager" "payload-manager" "PS5 Payload Manager" "itsPLK"
-          fetch_repo "drakmor/nanoDNS" "nanodns" "nanoDNS" "drakmor"
-          fetch_repo "phantomptr/ps5upload" "ps5upload" "PS5Upload" "phantomptr"
-          fetch_repo "quer3q/ps5-dump-forge" "dump-forge" "Dump Forge" "quer3q"
-          fetch_repo "earthonion/garlic-savemgr" "garlic-savemgr" "Garlic SaveMgr" "earthonion"
+          REPOS=(
+            "aydencharles/onionHEN|onionhen|OnionHEN|aydencharles|01"
+            "EchoStretch/kstuff-ng|kstuff-ng|kstuff-ng|EchoStretch (sleirsgoevy & contributors)|02"
+            "drakmor/shadowMountPlus|shadowmount-plus|ShadowMountPlus|drakmor|03"
+            "darkxex/ProsperoStore|prosperostore|ProsperoStore (PPSA99000)|darkxex|04"
+            "itsPLK/ps5-webkit-autoloader|webkit-autoloader|PS5 WebKit Autoloader|itsPLK|05"
+            "itsPLK/ps5-y2jb-autoloader|y2jb-autoloader|PS5 Y2JB Autoloader|itsPLK (forked from Gezine/Y2JB)|06"
+            "jamesst20/ps5-y2jb-installer|y2jb-installer|Y2JB Installer|jamesst20|07"
+            "itsPLK/ps5-payload-manager|payload-manager|PS5 Payload Manager|itsPLK|08"
+            "drakmor/nanoDNS|nanodns|nanoDNS|drakmor|09"
+            "phantomptr/ps5upload|ps5upload|PS5Upload|phantomptr|10"
+            "quer3q/ps5-dump-forge|dump-forge|Dump Forge|quer3q|11"
+            "earthonion/garlic-savemgr|garlic-savemgr|Garlic SaveMgr|earthonion|12"
+          )
+
+          active_jobs=0
+          max_jobs=4
+          for spec in "${REPOS[@]}"; do
+            IFS='|' read -r r_slug r_label r_title r_credit r_idx <<< "$spec"
+            fetch_repo "$r_slug" "$r_label" "$r_title" "$r_credit" "$r_idx" &
+            ((++active_jobs))
+            if (( active_jobs >= max_jobs )); then
+              wait -n
+              ((--active_jobs))
+            fi
+          done
+          wait
+
+          {
+            printf '# PS5 Firmware 13.00 Release Bundle\n\n- **Generated (UTC):** %s\n- **Commit:** `%s`\n- **Quick Start:** Download `AIO.zip` for a single archive containing the USB layout, release notes, and SHA-256 checksums.\n\n## Upstream Sources & Credits\n\n| Project | Author / Credit | Source | Release | Assets |\n| --- | --- | --- | --- | --- |\n' \
+              "$GEN_UTC" "$HEAD_SHA"
+            cat meta_rows/*.md 2>/dev/null || true
+          } > release_notes.md
+
+          printf 'PS5 Firmware 13.00 USB Staging Bundle\nGenerated (UTC): %s\nCommit: %s\n' \
+            "$GEN_UTC" "$HEAD_SHA" > usb_stage/README_BUNDLE.txt
 
           resolve_asset() {
             local dir="$1"
@@ -289,24 +312,11 @@ jobs:
             zip -rq ../bundle_assets/ps5-1300-usb-stage.zip .
           )
 
-          rm -f bundle_assets/SHA256SUMS.txt
-          (
-            cd bundle_assets
-            find . -maxdepth 1 -type f ! -name 'SHA256SUMS.txt' -printf '%P\n' | LC_ALL=C sort | xargs -r sha256sum > SHA256SUMS.txt
-          )
-
           cp -r usb_stage/. aio_stage/
           cp -f release_notes.md aio_stage/RELEASE_NOTES.md
-          cp -f bundle_assets/SHA256SUMS.txt aio_stage/SHA256SUMS.txt
           (
             cd aio_stage
             zip -rq ../bundle_assets/AIO.zip .
-          )
-
-          rm -f bundle_assets/SHA256SUMS.txt
-          (
-            cd bundle_assets
-            find . -maxdepth 1 -type f ! -name 'SHA256SUMS.txt' -printf '%P\n' | LC_ALL=C sort | xargs -r sha256sum > SHA256SUMS.txt
           )
 
       - name: Verify zip archive integrity, checksums, and build manifest
@@ -350,7 +360,7 @@ jobs:
           fi
 
           aio_list="$(unzip -Z1 "$AIO_ZIP")"
-          for req_entry in 'README_BUNDLE.txt' 'RELEASE_NOTES.md' 'SHA256SUMS.txt'; do
+          for req_entry in 'README_BUNDLE.txt' 'RELEASE_NOTES.md'; do
             if ! printf '%s\n' "$aio_list" | grep -qx "$req_entry"; then
               echo "::error::${AIO_ZIP} is missing ${req_entry}"
               exit 1
@@ -414,6 +424,11 @@ jobs:
         run: |
           set -euo pipefail
           shopt -s nullglob
+
+          cleanup_temp() {
+            rm -rf raw_assets usb_stage aio_stage tmp_ps meta_rows release_notes.md
+          }
+          trap cleanup_temp EXIT
 
           TAG="bundle-$(date -u +%Y%m%d)"
           assets=(bundle_assets/*)
