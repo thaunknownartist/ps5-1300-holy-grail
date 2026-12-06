@@ -1,580 +1,195 @@
 #!/usr/bin/env bash
 set -euo pipefail
-IFS=$'\n\t'
 
-SCRIPT_NAME="$(basename "$0")"
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# ============================================================================
+# PS5 Firmware 13.00 Release Bundle - Unified Staging & Control Center (setup.sh)
+# ============================================================================
+# Usage:
+#   ./setup.sh
+#   ./setup.sh -c -t ./ps5_usb_stage
+#   ./setup.sh -n -t /media/usb
+#   ./setup.sh --no-prompt -f -a ./AIO.zip -t ./ps5_usb_stage
+# ============================================================================
 
-TARGET_DIR=""
-ARCHIVE_SOURCE=""
-BUNDLE_REPO="${PS5_BUNDLE_REPO:-${GITHUB_REPOSITORY:-thaunknownartist/ps5-1300-holy-grail}}"
-AUTO_FETCH=1
-REQUIRE_ARCHIVE=0
-CHECK_ONLY=0
-NO_SHA=0
-FORCE=0
+DEFAULT_TARGET="./ps5_usb_stage"
+TARGET_DIR="$DEFAULT_TARGET"
+ARCHIVE_PATH=""
+MODE="STAGE"
+NO_PROMPT=0
+FORCE_OVERWRITE=0
 DRY_RUN=0
-VERBOSE=0
-WORK_TMP=""
+SKIP_SHA=0
+AUTO_FETCH=0
+REPO_SLUG="${PS5_BUNDLE_REPO:-iTzChewii/ps5-1300-aio}"
 
-cleanup() {
-  if [[ -n "${WORK_TMP:-}" && -d "${WORK_TMP:-}" ]]; then
-    rm -rf "$WORK_TMP"
-  fi
-}
-trap cleanup EXIT
-
-die() {
-  printf '[%s] ERROR: %s\n' "$SCRIPT_NAME" "$*" >&2
-  exit 1
-}
-
-warn() {
-  printf '[%s] WARNING: %s\n' "$SCRIPT_NAME" "$*" >&2
-}
-
-info() {
-  printf '[%s] %s\n' "$SCRIPT_NAME" "$*" >&2
-}
-
-log_debug() {
-  if [[ "$VERBOSE" -eq 1 ]]; then
-    printf '[%s] DEBUG: %s\n' "$SCRIPT_NAME" "$*" >&2
-  fi
-}
-
-usage() {
+show_help() {
   cat <<'EOF'
-Usage: setup.sh [OPTIONS] [TARGET_DIR]
-
-Stages and verifies a PS5 Firmware 13.00 USB or staging directory from a
-local archive, a direct archive URL, or a GitHub release bundle.
+PS5 Firmware 13.00 setup.sh Staging & Verification Tool
 
 Options:
-  -t, --target DIR        Target directory (default: ./ps5_usb_stage)
-  -a, --archive SRC       Local zip path or HTTP(S) URL (or PS5_BUNDLE_ARCHIVE)
-      --auto-fetch        Enable release download when no local zip is found (enabled by default)
-      --no-auto-fetch     Disable automatic remote release downloads
-      --require-archive   Exit non-zero if no valid archive is found or downloaded
-      --repo OWNER/REPO   GitHub repository slug (default: thaunknownartist/ps5-1300-holy-grail)
-  -c, --check-only        Verify existing target layout and SHA256SUMS.txt without writing
-      --no-sha            Skip SHA-256 verification
-  -f, --force             Overwrite existing files in target directory
-  -n, --dry-run           Print planned directory/file actions without writing
-  -v, --verbose           Print debug diagnostics to stderr
-  -h, --help              Display this help text and exit
+  -t, --target <path>    Target USB mount point or staging folder (default: ./ps5_usb_stage)
+  -a, --archive <file>   Local AIO.zip or ps5-1300-usb-stage.zip archive path
+  -c, --check            Verify target files and SHA256SUMS.txt without copying
+  -n, --dry-run          Preview operations without writing files
+  -f, --force            Overwrite existing files without prompting
+      --skip-sha         Skip SHA-256 verification
+      --auto-fetch       Download latest AIO.zip & SHA256SUMS.txt via GitHub API if missing
+      --no-prompt        Run non-interactively
+  -h, --help             Show this help message
 EOF
 }
 
-parse_args() {
-  while [[ $# -gt 0 ]]; do
-    case "$1" in
-      -t|--target)
-        [[ $# -ge 2 && -n "${2:-}" ]] || die "Missing value for $1"
-        TARGET_DIR="$2"
-        shift 2
-        ;;
-      --target=*)
-        TARGET_DIR="${1#*=}"
-        [[ -n "$TARGET_DIR" ]] || die "Empty value for --target"
-        shift
-        ;;
-      -a|--archive)
-        [[ $# -ge 2 && -n "${2:-}" ]] || die "Missing value for $1"
-        ARCHIVE_SOURCE="$2"
-        shift 2
-        ;;
-      --archive=*)
-        ARCHIVE_SOURCE="${1#*=}"
-        [[ -n "$ARCHIVE_SOURCE" ]] || die "Empty value for --archive"
-        shift
-        ;;
-      --auto-fetch)
-        AUTO_FETCH=1
-        shift
-        ;;
-      --no-auto-fetch)
-        AUTO_FETCH=0
-        shift
-        ;;
-      --require-archive)
-        REQUIRE_ARCHIVE=1
-        shift
-        ;;
-      --repo)
-        [[ $# -ge 2 && -n "${2:-}" ]] || die "Missing value for $1"
-        BUNDLE_REPO="$2"
-        shift 2
-        ;;
-      --repo=*)
-        BUNDLE_REPO="${1#*=}"
-        [[ -n "$BUNDLE_REPO" ]] || die "Empty value for --repo"
-        shift
-        ;;
-      -c|--check-only)
-        CHECK_ONLY=1
-        shift
-        ;;
-      --no-sha)
-        NO_SHA=1
-        shift
-        ;;
-      -f|--force)
-        FORCE=1
-        shift
-        ;;
-      -n|--dry-run)
-        DRY_RUN=1
-        shift
-        ;;
-      -v|--verbose)
-        VERBOSE=1
-        shift
-        ;;
-      -h|--help)
-        usage
-        exit 0
-        ;;
-      --)
-        shift
-        while [[ $# -gt 0 ]]; do
-          [[ -z "$TARGET_DIR" ]] || die "Unexpected argument: $1"
-          TARGET_DIR="$1"
-          shift
-        done
-        break
-        ;;
-      -*)
-        die "Unknown option: $1"
-        ;;
-      *)
-        [[ -z "$TARGET_DIR" ]] || die "Unexpected argument: $1"
-        TARGET_DIR="$1"
-        shift
-        ;;
-    esac
-  done
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -c|--check)
+      MODE="CHECK"
+      shift
+      ;;
+    -n|--dry-run)
+      DRY_RUN=1
+      shift
+      ;;
+    -f|--force)
+      FORCE_OVERWRITE=1
+      shift
+      ;;
+    --skip-sha)
+      SKIP_SHA=1
+      shift
+      ;;
+    --auto-fetch)
+      AUTO_FETCH=1
+      shift
+      ;;
+    --no-prompt)
+      NO_PROMPT=1
+      shift
+      ;;
+    -t|--target)
+      [[ -n "${2:-}" ]] || { echo "[ERROR] Missing value for $1" >&2; exit 1; }
+      TARGET_DIR="$2"
+      shift 2
+      ;;
+    -a|--archive)
+      [[ -n "${2:-}" ]] || { echo "[ERROR] Missing value for $1" >&2; exit 1; }
+      ARCHIVE_PATH="$2"
+      shift 2
+      ;;
+    -h|--help)
+      show_help
+      exit 0
+      ;;
+    *)
+      echo "[WARN] Ignoring unrecognized argument: $1" >&2
+      shift
+      ;;
+  esac
+done
 
-  if [[ -z "$ARCHIVE_SOURCE" && -n "${PS5_BUNDLE_ARCHIVE:-}" ]]; then
-    ARCHIVE_SOURCE="$PS5_BUNDLE_ARCHIVE"
-    log_debug "Using PS5_BUNDLE_ARCHIVE=$ARCHIVE_SOURCE"
+pause_if_interactive() {
+  if [[ "$NO_PROMPT" -eq 0 ]]; then
+    read -r -p "Press Enter to continue..." _ || true
   fi
 }
 
-is_valid_zip() {
-  local zip_file="$1"
-  [[ -f "$zip_file" && -s "$zip_file" ]] || return 1
-  if command -v unzip >/dev/null 2>&1; then
-    unzip -tq "$zip_file" >/dev/null 2>&1
-    return $?
-  fi
-  local magic
-  magic="$(head -c 4 "$zip_file" | od -An -tx1 | tr -d ' \n')"
-  [[ "$magic" == "504b0304" ]]
-}
+detect_first_usb() {
+  DETECTED_USB=""
+  local os_name
+  os_name="$(uname -s 2>/dev/null || echo unknown)"
 
-fetch_url() {
-  local url="$1"
-  local dest_file="$2"
-  local err_file="${dest_file}.err"
-  local status=0
-
-  if command -v curl >/dev/null 2>&1; then
-    if ! curl -fsSL --connect-timeout 15 --max-time 120 --retry 2 --retry-delay 1 \
-      -H "Accept: application/vnd.github+json" \
-      -H "X-GitHub-Api-Version: 2022-11-28" \
-      -A "ps5-1300-setup/6.0" \
-      "$url" -o "$dest_file" 2>"$err_file"
-    then
-      status=$?
-      warn "Download failed (curl exit $status) for $url: $(tr '\n' ' ' < "$err_file" 2>/dev/null || true)"
-      rm -f "$dest_file" "$err_file"
-      return 1
-    fi
-    rm -f "$err_file"
-    [[ -s "$dest_file" ]] || {
-      warn "Downloaded empty response from $url"
-      rm -f "$dest_file"
-      return 1
-    }
-    return 0
-  elif command -v wget >/dev/null 2>&1; then
-    if ! wget -q --timeout=30 --tries=2 --header="Accept: application/vnd.github+json" \
-      --user-agent="ps5-1300-setup/6.0" -O "$dest_file" "$url" 2>"$err_file"
-    then
-      status=$?
-      warn "Download failed (wget exit $status) for $url: $(tr '\n' ' ' < "$err_file" 2>/dev/null || true)"
-      rm -f "$dest_file" "$err_file"
-      return 1
-    fi
-    rm -f "$err_file"
-    [[ -s "$dest_file" ]] || {
-      warn "Downloaded empty response from $url"
-      rm -f "$dest_file"
-      return 1
-    }
-    return 0
-  fi
-
-  warn "Neither curl nor wget is installed; cannot download $url"
-  return 1
-}
-
-extract_zip_urls_from_json() {
-  local json_text="$1"
-  if command -v jq >/dev/null 2>&1; then
-    printf '%s' "$json_text" | jq -r '
-      (if type == "array" then . else [.] end)
-      | map(.assets // [])
-      | flatten
-      | map(select(.browser_download_url != null and (.browser_download_url | test("\.zip$"; "i"))))
-      | sort_by(
-          if (.name // "") == "AIO.zip" then 0
-          elif (.name // "") == "ps5-1300-usb-stage.zip" then 1
-          elif ((.name // "") | test("1300|aio|stage"; "i")) then 2
-          else 3
-          end
-        )
-      | .[].browser_download_url
-    ' 2>/dev/null || true
-  else
-    printf '%s' "$json_text" | grep -oE 'https://[^"[:space:]]+\.zip' | awk '!seen[$0]++' || true
-  fi
-}
-
-download_release_archive() {
-  local tmp_dir="$1"
-  local candidate_zip="${tmp_dir}/fetched_bundle.zip"
-
-  if [[ -n "${PS5_BUNDLE_URL:-}" ]]; then
-    info "Downloading from PS5_BUNDLE_URL: $PS5_BUNDLE_URL"
-    if fetch_url "$PS5_BUNDLE_URL" "$candidate_zip" && is_valid_zip "$candidate_zip"; then
-      info "Verified downloaded archive: $PS5_BUNDLE_URL"
-      printf '%s\n' "$candidate_zip"
-      return 0
-    fi
-    rm -f "$candidate_zip"
-  fi
-
-  [[ -n "$BUNDLE_REPO" ]] || return 1
-
-  info "Querying GitHub releases for ${BUNDLE_REPO}..."
-  local api_latest="https://api.github.com/repos/${BUNDLE_REPO}/releases/latest"
-  local api_releases="https://api.github.com/repos/${BUNDLE_REPO}/releases?per_page=10"
-  local release_payload=""
-  local url=""
-
-  if fetch_url "$api_latest" "${tmp_dir}/release_latest.json"; then
-    release_payload="$(cat "${tmp_dir}/release_latest.json")"
-    while IFS= read -r url; do
-      [[ -n "$url" ]] || continue
-      : > "$candidate_zip"
-      info "Trying release asset: $url"
-      if fetch_url "$url" "$candidate_zip" && is_valid_zip "$candidate_zip"; then
-        info "Verified downloaded archive: $url"
-        printf '%s\n' "$candidate_zip"
-        return 0
-      fi
-    done < <(extract_zip_urls_from_json "$release_payload")
-  fi
-
-  if fetch_url "$api_releases" "${tmp_dir}/release_list.json"; then
-    release_payload="$(cat "${tmp_dir}/release_list.json")"
-    while IFS= read -r url; do
-      [[ -n "$url" ]] || continue
-      : > "$candidate_zip"
-      info "Trying release asset: $url"
-      if fetch_url "$url" "$candidate_zip" && is_valid_zip "$candidate_zip"; then
-        info "Verified downloaded archive: $url"
-        printf '%s\n' "$candidate_zip"
-        return 0
-      fi
-    done < <(extract_zip_urls_from_json "$release_payload")
-  fi
-
-  local direct_url
-  for direct_url in \
-    "https://github.com/${BUNDLE_REPO}/releases/latest/download/AIO.zip" \
-    "https://github.com/${BUNDLE_REPO}/releases/latest/download/ps5-1300-usb-stage.zip"
-  do
-    : > "$candidate_zip"
-    info "Trying direct release URL: $direct_url"
-    if fetch_url "$direct_url" "$candidate_zip" && is_valid_zip "$candidate_zip"; then
-      info "Verified downloaded archive: $direct_url"
-      printf '%s\n' "$candidate_zip"
-      return 0
-    fi
-  done
-
-  rm -f "$candidate_zip"
-  warn "No valid zip archive could be downloaded from ${BUNDLE_REPO}."
-  return 1
-}
-
-resolve_archive() {
-  local tmp_dir="$1"
-
-  if [[ -n "$ARCHIVE_SOURCE" ]]; then
-    if [[ "$ARCHIVE_SOURCE" =~ ^https?:// ]]; then
-      local remote_zip="${tmp_dir}/remote_archive.zip"
-      info "Downloading archive: $ARCHIVE_SOURCE"
-      fetch_url "$ARCHIVE_SOURCE" "$remote_zip" || die "Download failed for URL: $ARCHIVE_SOURCE"
-      is_valid_zip "$remote_zip" || die "Downloaded file failed zip validation: $ARCHIVE_SOURCE"
-      printf '%s\n' "$remote_zip"
-      return 0
-    fi
-    [[ -f "$ARCHIVE_SOURCE" ]] || die "Local archive not found: $ARCHIVE_SOURCE"
-    is_valid_zip "$ARCHIVE_SOURCE" || die "Local archive failed zip validation: $ARCHIVE_SOURCE"
-    printf '%s\n' "$ARCHIVE_SOURCE"
-    return 0
-  fi
-
-  local parent_dir
-  parent_dir="$(cd "${SCRIPT_DIR}/.." 2>/dev/null && pwd || printf '%s' "$SCRIPT_DIR")"
-
-  local -a search_dirs=(
-    "$PWD"
-    "$SCRIPT_DIR"
-    "$parent_dir"
-    "${PWD}/bundle_assets"
-    "${SCRIPT_DIR}/bundle_assets"
-    "${HOME:-/root}/Downloads"
-  )
-
-  local -a exact_zips=(
-    "AIO.zip"
-    "ps5-1300-usb-stage.zip"
-  )
-
-  local d name candidate
-  for d in "${search_dirs[@]}"; do
-    [[ -d "$d" ]] || continue
-    for name in "${exact_zips[@]}"; do
-      candidate="${d}/${name}"
-      if [[ -f "$candidate" ]] && is_valid_zip "$candidate"; then
-        printf '%s\n' "$candidate"
-        return 0
+  if [[ "$os_name" == "Darwin" ]]; then
+    for vol in /Volumes/*; do
+      [[ -d "$vol" ]] || continue
+      if [[ "$vol" != "/Volumes/Macintosh HD" && "$vol" != "/Volumes/Macintosh HD - Data" ]]; then
+        if diskutil info "$vol" 2>/dev/null | grep -qiE "Removable Media:\s*Yes|Protocol:\s*USB|External:\s*Yes"; then
+          DETECTED_USB="$vol"
+          return 0
+        fi
       fi
     done
-  done
+  elif [[ "$os_name" == "Linux" ]]; then
+    if command -v lsblk >/dev/null 2>&1 && command -v findmnt >/dev/null 2>&1; then
+      while IFS= read -r dev_name; do
+        [[ -z "$dev_name" ]] && continue
+        local mp
+        mp="$(findmnt -rn -S "/dev/${dev_name}" -o TARGET 2>/dev/null | head -n 1 || true)"
+        if [[ -n "$mp" && -d "$mp" && "$mp" != "/" && "$mp" != "/boot"* ]]; then
+          DETECTED_USB="$mp"
+          return 0
+        fi
+      done < <(lsblk -dn -o NAME,RM,TRAN 2>/dev/null | awk '$2 == "1" || $3 == "usb" {print $1}')
+    fi
 
-  if [[ "$AUTO_FETCH" -eq 1 ]]; then
-    download_release_archive "$tmp_dir"
-    return $?
+    local user_name="${USER:-}"
+    if [[ -n "$user_name" ]]; then
+      for base_dir in "/media/${user_name}" "/run/media/${user_name}"; do
+        if [[ -d "$base_dir" ]]; then
+          for mp in "$base_dir"/*; do
+            if [[ -d "$mp" ]]; then
+              DETECTED_USB="$mp"
+              return 0
+            fi
+          done
+        fi
+      done
+    fi
   fi
 
   return 1
 }
 
-verify_sha256() {
-  local sums_file="$1"
-  local base_dir="$2"
+get_sha256_cmd() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    echo "sha256sum"
+  elif command -v shasum >/dev/null 2>&1; then
+    echo "shasum -a 256"
+  else
+    echo ""
+  fi
+}
 
+verify_sha256_manifest() {
+  local sums_file="./SHA256SUMS.txt"
   [[ -f "$sums_file" ]] || return 0
-  if [[ "$NO_SHA" -eq 1 ]]; then
-    warn "Skipping SHA-256 checks (--no-sha)"
+  [[ "$SKIP_SHA" -eq 0 ]] || {
+    echo "[INFO] Skipping SHA-256 verification (--skip-sha enabled)."
+    return 0
+  }
+
+  local sha_cmd
+  sha_cmd="$(get_sha256_cmd)"
+  if [[ -z "$sha_cmd" ]]; then
+    echo "[WARN] Neither sha256sum nor shasum found; skipping SHA-256 verification." >&2
     return 0
   fi
 
-  local checked=0
-  local missing_targets=0
-  local line expected rel actual matched_path
-
-  info "Verifying SHA-256 checksums from $(basename "$sums_file")..."
-
+  echo "[INFO] Verifying SHA-256 checksums against ${sums_file}..."
   while IFS= read -r line || [[ -n "$line" ]]; do
-    [[ -z "$line" || "$line" == \#* ]] && continue
-    expected="$(printf '%s' "$line" | awk '{print tolower($1)}')"
-    [[ "$expected" =~ ^[0-9a-f]{64}$ ]] || continue
-    rel="$(printf '%s' "$line" | sed -E 's/^[[:xdigit:]]{64}[[:space:]]+[* ]?//')"
-    [[ -n "$rel" ]] || continue
-
-    matched_path=""
-    if [[ -f "${base_dir}/${rel}" ]]; then
-      matched_path="${base_dir}/${rel}"
-    elif [[ -f "${base_dir}/$(basename "$rel")" ]]; then
-      matched_path="${base_dir}/$(basename "$rel")"
-    else
-      local prefix_stripped="${rel#*__}"
-      if [[ "$prefix_stripped" != "$rel" && -f "${base_dir}/${prefix_stripped}" ]]; then
-        matched_path="${base_dir}/${prefix_stripped}"
+    [[ -z "${line// }" || "$line" == \#* ]] && continue
+    local expected rel_path full_path actual
+    expected="$(awk '{print $1}' <<<"$line" | tr '[:upper:]' '[:lower:]')"
+    rel_path="$(sed -E 's/^[0-9a-fA-F]{64}[[:space:]]+\*//' <<<"$line")"
+    full_path="./${rel_path#./}"
+    if [[ -f "$full_path" ]]; then
+      actual="$(eval "$sha_cmd" ""$full_path"" | awk '{print $1}' | tr '[:upper:]' '[:lower:]')"
+      if [[ "$actual" != "$expected" ]]; then
+        echo "[ERROR] SHA-256 mismatch for ${rel_path}" >&2
+        return 1
       fi
     fi
-
-    if [[ -z "$matched_path" ]]; then
-      missing_targets=$((missing_targets + 1))
-      log_debug "Checksum entry not present in extracted tree: $rel"
-      continue
-    fi
-
-    if command -v sha256sum >/dev/null 2>&1; then
-      actual="$(sha256sum "$matched_path" | awk '{print tolower($1)}')"
-    elif command -v shasum >/dev/null 2>&1; then
-      actual="$(shasum -a 256 "$matched_path" | awk '{print tolower($1)}')"
-    elif command -v openssl >/dev/null 2>&1; then
-      actual="$(openssl dgst -sha256 "$matched_path" | awk '{print tolower($NF)}')"
-    else
-      warn "No SHA-256 utility available; skipping checksum check."
-      return 0
-    fi
-
-    [[ "$actual" == "$expected" ]] || die "SHA-256 mismatch for $rel (expected $expected, got $actual)"
-    checked=$((checked + 1))
-    log_debug "Verified SHA-256 for $matched_path"
   done < "$sums_file"
 
-  if [[ "$checked" -gt 0 ]]; then
-    info "Verified ${checked} matching SHA-256 checksum(s) (${missing_targets} archive-only/unextracted entries skipped)."
-  elif [[ "$missing_targets" -gt 0 ]]; then
-    warn "No extracted files matched $(basename "$sums_file") (${missing_targets} entries not in archive); continuing."
-  fi
+  echo "[OK] Checksum verification passed."
 }
 
-find_payload_root() {
-  local extract_dir="$1"
-  if [[ -d "${extract_dir}/ps5_autoloader" ]]; then
-    printf '%s\n' "$extract_dir"
-    return 0
-  fi
-  local found
-  found="$(find "$extract_dir" -maxdepth 3 -type d -name 'ps5_autoloader' 2>/dev/null | head -n 1 || true)"
-  if [[ -n "$found" ]]; then
-    dirname "$found"
-    return 0
-  fi
-  printf '%s\n' "$extract_dir"
-}
+run_check() {
+  echo "============================================================================"
+  echo "  Verifying Target Layout: ${TARGET_DIR}"
+  echo "============================================================================"
 
-stage_file() {
-  local src="$1"
-  local dst="$2"
-  [[ -f "$src" && -s "$src" ]] || return 0
-
-  if [[ "$DRY_RUN" -eq 1 ]]; then
-    printf '[DRY-RUN] cp -f %q %q\n' "$src" "$dst"
-    return 0
-  fi
-
-  if [[ -f "$dst" && "$FORCE" -eq 0 ]]; then
-    warn "Exists (use --force to overwrite): $dst"
-    return 0
-  fi
-
-  mkdir -p "$(dirname "$dst")"
-  cp -f "$src" "$dst"
-}
-
-stage_directory() {
-  local src_dir="$1"
-  local dst_dir="$2"
-  [[ -d "$src_dir" ]] || return 0
-
-  if [[ "$DRY_RUN" -eq 1 ]]; then
-    printf '[DRY-RUN] cp -a %q/. %q/\n' "$src_dir" "$dst_dir"
-    return 0
-  fi
-
-  mkdir -p "$dst_dir"
-  cp -a "${src_dir}/." "${dst_dir}/"
-}
-
-stage_prefixed_payloads() {
-  local extract_dir="$1"
-  local autoload_dir="${TARGET_DIR}/ps5_autoloader"
-  local f src_match
-
-  while IFS= read -r -d '' src_match; do
-    case "$(basename "$src_match")" in
-      kstuff-ng__kstuff.elf)
-        stage_file "$src_match" "${TARGET_DIR}/kstuff.elf"
-        stage_file "$src_match" "${autoload_dir}/kstuff.elf"
-        ;;
-      onionhen__OnionHEN.elf)
-        stage_file "$src_match" "${TARGET_DIR}/OnionHEN.elf"
-        stage_file "$src_match" "${autoload_dir}/OnionHEN.elf"
-        ;;
-      shadowmount-plus__shadowmountplus.elf)
-        stage_file "$src_match" "${TARGET_DIR}/shadowmountplus.elf"
-        stage_file "$src_match" "${autoload_dir}/shadowmountplus.elf"
-        ;;
-      nanodns__nanodns.elf)
-        stage_file "$src_match" "${TARGET_DIR}/nanodns.elf"
-        stage_file "$src_match" "${autoload_dir}/nanodns.elf"
-        ;;
-      payload-manager__pldmgr*.elf)
-        stage_file "$src_match" "${TARGET_DIR}/pldmgr.elf"
-        stage_file "$src_match" "${autoload_dir}/pldmgr.elf"
-        ;;
-      webkit-autoloader__webkit-autoloader-installer*.elf)
-        stage_file "$src_match" "${TARGET_DIR}/webkit-autoloader-installer.elf"
-        stage_file "$src_match" "${autoload_dir}/webkit-autoloader-installer.elf"
-        ;;
-      ps5upload__ps5upload*.elf)
-        stage_file "$src_match" "${TARGET_DIR}/ps5upload.elf"
-        stage_file "$src_match" "${autoload_dir}/ps5upload.elf"
-        ;;
-      dump-forge__*ps5*.elf)
-        stage_file "$src_match" "${TARGET_DIR}/dumpforge.elf"
-        stage_file "$src_match" "${autoload_dir}/dumpforge.elf"
-        ;;
-      garlic-savemgr__garlic-savemgr.elf)
-        stage_file "$src_match" "${TARGET_DIR}/garlic-savemgr.elf"
-        stage_file "$src_match" "${autoload_dir}/garlic-savemgr.elf"
-        ;;
-      y2jb-autoloader__download0.dat)
-        stage_file "$src_match" "${TARGET_DIR}/download0.dat"
-        ;;
-    esac
-  done < <(find "$extract_dir" -maxdepth 4 -type f \( -name '*__*.elf' -o -name 'y2jb-autoloader__download0.dat' \) -print0 2>/dev/null || true)
-
-  for f in "$extract_dir"/prospero*store*PPSA99000*.zip "$extract_dir"/*PPSA99000*.zip; do
-    if [[ -f "$f" && -s "$f" ]] && command -v unzip >/dev/null 2>&1; then
-      if [[ "$DRY_RUN" -eq 0 ]]; then
-        mkdir -p "${TARGET_DIR}/homebrew/PPSA99000"
-        unzip -qo "$f" -d "${TARGET_DIR}/homebrew/PPSA99000" 2>/dev/null || true
-      fi
-    fi
-  done
-}
-
-write_autoload_txt() {
-  local autoload_dir="${TARGET_DIR}/ps5_autoloader"
-  local manifest="${autoload_dir}/autoload.txt"
-
-  if [[ "$DRY_RUN" -eq 1 ]]; then
-    printf '[DRY-RUN] write %q\n' "$manifest"
-    return 0
-  fi
-
-  mkdir -p "$autoload_dir"
-  if [[ -s "$manifest" && "$FORCE" -eq 0 ]]; then
-    return 0
-  fi
-
-  : > "$manifest"
-  local elf
-  for elf in \
-    "kstuff.elf" \
-    "OnionHEN.elf" \
-    "shadowmountplus.elf" \
-    "nanodns.elf" \
-    "pldmgr.elf" \
-    "webkit-autoloader-installer.elf" \
-    "ps5upload.elf" \
-    "dumpforge.elf" \
-    "garlic-savemgr.elf"
-  do
-    if [[ -s "${autoload_dir}/${elf}" ]]; then
-      printf '%s\n' "$elf" >> "$manifest"
-    fi
-  done
-}
-
-verify_layout() {
-  local target="$1"
-  [[ -d "$target" ]] || die "Target directory does not exist: $target"
-
-  local -a elfs=(
+  local missing=0
+  local req_files=(
+    "ps5_autoloader/autoload.txt"
     "kstuff.elf"
     "OnionHEN.elf"
     "shadowmountplus.elf"
@@ -584,142 +199,250 @@ verify_layout() {
     "ps5upload.elf"
     "dumpforge.elf"
     "garlic-savemgr.elf"
+    "patch-bundle-loader-prospero.elf"
+    "neo-manager.elf"
   )
 
-  local found=0
-  local missing=0
-  local elf
-
-  echo "=== PS5 Firmware 13.00 Layout Verification: $target ==="
-  for elf in "${elfs[@]}"; do
-    if [[ -s "${target}/${elf}" || -s "${target}/ps5_autoloader/${elf}" ]]; then
-      found=$((found + 1))
-      echo "  [OK]   $elf"
+  for rel in "${req_files[@]}"; do
+    if [[ -e "${TARGET_DIR}/${rel}" ]]; then
+      echo "  [OK]   ${rel}"
     else
+      echo "  [MISS] ${rel}"
       missing=$((missing + 1))
-      echo "  [MISS] $elf"
     fi
   done
 
-  if [[ -s "${target}/download0.dat" ]]; then
-    echo "  [OK]   download0.dat (Y2JB autoloader)"
-  else
-    echo "  [INFO] download0.dat not present (optional depending on entry point)"
+  if [[ -f "${TARGET_DIR}/ps5_autoloader/autoload.txt" ]]; then
+    if ! grep -qi "patch-bundle-loader-prospero.elf" "${TARGET_DIR}/ps5_autoloader/autoload.txt"; then
+      echo "  [WARN] patch-bundle-loader-prospero.elf missing from autoload.txt"
+    fi
+    if ! grep -qi "neo-manager.elf" "${TARGET_DIR}/ps5_autoloader/autoload.txt"; then
+      echo "  [WARN] neo-manager.elf missing from autoload.txt"
+    fi
   fi
 
-  if [[ -d "${target}/homebrew/PPSA99000" ]]; then
-    echo "  [OK]   homebrew/PPSA99000 (ProsperoStore)"
+  echo "============================================================================"
+  if [[ "$missing" -eq 0 ]]; then
+    echo "[SUCCESS] All required PS5 FW 13.00 staging files are present in ${TARGET_DIR}."
   else
-    echo "  [INFO] homebrew/PPSA99000 not present"
+    echo "[WARN] ${missing} expected item(s) missing in ${TARGET_DIR}."
   fi
-
-  if [[ -s "${target}/ps5_autoloader/autoload.txt" ]]; then
-    echo "  [OK]   ps5_autoloader/autoload.txt"
-  else
-    echo "  [WARN] ps5_autoloader/autoload.txt missing"
-  fi
-
-  echo "Summary: ${found}/${#elfs[@]} core/tool ELFs detected (${missing} missing)."
 }
 
-main() {
-  parse_args "$@"
+run_stage() {
+  echo "[INFO] Preparing staging directory and target: ${TARGET_DIR}"
 
-  if [[ -z "$TARGET_DIR" ]]; then
-    TARGET_DIR="${PWD}/ps5_usb_stage"
-  fi
-
-  if [[ "$CHECK_ONLY" -eq 1 ]]; then
-    verify_sha256 "${TARGET_DIR}/SHA256SUMS.txt" "$TARGET_DIR"
-    verify_layout "$TARGET_DIR"
-    exit 0
-  fi
-
-  WORK_TMP="$(mktemp -d "${TMPDIR:-/tmp}/ps5_setup.XXXXXX")"
-
-  if [[ "$DRY_RUN" -eq 0 ]]; then
-    mkdir -p "$TARGET_DIR" "${TARGET_DIR}/ps5_autoloader" "${TARGET_DIR}/homebrew"
-  fi
-
-  local archive_path=""
-  if archive_path="$(resolve_archive "$WORK_TMP")"; then
-    :
-  else
-    archive_path=""
-  fi
-
-  if [[ -n "$archive_path" ]]; then
-    command -v unzip >/dev/null 2>&1 || die "unzip is required to extract archives"
-    info "Extracting archive: $archive_path"
-    unzip -qo "$archive_path" -d "$WORK_TMP"
-
-    if [[ -f "${WORK_TMP}/SHA256SUMS.txt" ]]; then
-      verify_sha256 "${WORK_TMP}/SHA256SUMS.txt" "$WORK_TMP"
-    elif [[ -f "$(dirname "$archive_path")/SHA256SUMS.txt" ]]; then
-      verify_sha256 "$(dirname "$archive_path")/SHA256SUMS.txt" "$(dirname "$archive_path")"
+  if [[ -z "$ARCHIVE_PATH" ]]; then
+    if [[ -f "./AIO.zip" ]]; then
+      ARCHIVE_PATH="./AIO.zip"
+    elif [[ -f "./ps5-1300-usb-stage.zip" ]]; then
+      ARCHIVE_PATH="./ps5-1300-usb-stage.zip"
     fi
+  fi
 
-    local payload_root
-    payload_root="$(find_payload_root "$WORK_TMP")"
-
-    local f
-    for f in \
-      "README_BUNDLE.txt" \
-      "RELEASE_NOTES.md" \
-      "SHA256SUMS.txt" \
-      "shadowmount_config.ini" \
-      "download0.dat" \
-      "kstuff.elf" \
-      "OnionHEN.elf" \
-      "shadowmountplus.elf" \
-      "nanodns.elf" \
-      "pldmgr.elf" \
-      "webkit-autoloader-installer.elf" \
-      "ps5upload.elf" \
-      "dumpforge.elf" \
-      "garlic-savemgr.elf"
-    do
-      if [[ -f "${payload_root}/${f}" ]]; then
-        stage_file "${payload_root}/${f}" "${TARGET_DIR}/${f}"
-      elif [[ -f "${payload_root}/ps5_autoloader/${f}" ]]; then
-        stage_file "${payload_root}/ps5_autoloader/${f}" "${TARGET_DIR}/${f}"
+  if [[ -z "$ARCHIVE_PATH" && "$AUTO_FETCH" -eq 1 ]]; then
+    echo "[INFO] Auto-fetching latest AIO.zip and SHA256SUMS.txt from GitHub releases..."
+    if [[ "$DRY_RUN" -eq 0 ]]; then
+      command -v curl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 || {
+        echo "[ERROR] curl and jq are required for --auto-fetch." >&2
+        pause_if_interactive
+        return 1
+      }
+      local rel_json aio_url sha_url
+      rel_json="$(curl -fsSL -H "Accept: application/vnd.github+json"         "https://api.github.com/repos/${REPO_SLUG}/releases/latest")"
+      aio_url="$(printf '%s' "$rel_json" | jq -r '.assets[]? | select(.name == "AIO.zip") | .browser_download_url' | head -n 1)"
+      sha_url="$(printf '%s' "$rel_json" | jq -r '.assets[]? | select(.name == "SHA256SUMS.txt") | .browser_download_url' | head -n 1)"
+      [[ -n "$aio_url" ]] || {
+        echo "[ERROR] AIO.zip asset not found in latest release." >&2
+        pause_if_interactive
+        return 1
+      }
+      curl -fsSL "$aio_url" -o "./AIO.zip"
+      if [[ -n "$sha_url" ]]; then
+        curl -fsSL "$sha_url" -o "./SHA256SUMS.txt" || true
       fi
-    done
-
-    for f in \
-      "autoload.txt" \
-      "kstuff.elf" \
-      "OnionHEN.elf" \
-      "shadowmountplus.elf" \
-      "nanodns.elf" \
-      "pldmgr.elf" \
-      "webkit-autoloader-installer.elf" \
-      "ps5upload.elf" \
-      "dumpforge.elf" \
-      "garlic-savemgr.elf"
-    do
-      if [[ -f "${payload_root}/ps5_autoloader/${f}" ]]; then
-        stage_file "${payload_root}/ps5_autoloader/${f}" "${TARGET_DIR}/ps5_autoloader/${f}"
-      elif [[ "$f" != "autoload.txt" && -f "${payload_root}/${f}" ]]; then
-        stage_file "${payload_root}/${f}" "${TARGET_DIR}/ps5_autoloader/${f}"
-      fi
-    done
-
-    stage_prefixed_payloads "$WORK_TMP"
-
-    if [[ -d "${payload_root}/homebrew" ]]; then
-      stage_directory "${payload_root}/homebrew" "${TARGET_DIR}/homebrew"
+      ARCHIVE_PATH="./AIO.zip"
+    else
+      echo "[DRY-RUN] Would download latest AIO.zip and SHA256SUMS.txt."
     fi
-  else
-    if [[ "$REQUIRE_ARCHIVE" -eq 1 ]]; then
-      die "No valid archive found or downloaded (--require-archive)."
-    fi
-    warn "No archive found or downloaded; verifying existing target layout without staging new payloads."
   fi
 
-  write_autoload_txt
-  verify_layout "$TARGET_DIR"
-  info "Done."
+  if [[ -z "$ARCHIVE_PATH" ]]; then
+    echo "[ERROR] No archive found. Place AIO.zip or ps5-1300-usb-stage.zip here or pass -a <archive>." >&2
+    pause_if_interactive
+    return 1
+  fi
+
+  if [[ ! -f "$ARCHIVE_PATH" ]]; then
+    echo "[ERROR] Archive does not exist: ${ARCHIVE_PATH}" >&2
+    pause_if_interactive
+    return 1
+  fi
+
+  if ! verify_sha256_manifest; then
+    pause_if_interactive
+    return 1
+  fi
+
+  if [[ "$DRY_RUN" -eq 1 ]]; then
+    echo "[DRY-RUN] Would extract '${ARCHIVE_PATH}', write LF autoload.txt (including patch-bundle-loader-prospero.elf and neo-manager.elf), and sync to '${TARGET_DIR}'."
+    run_check
+    return 0
+  fi
+
+  command -v unzip >/dev/null 2>&1 || {
+    echo "[ERROR] unzip is required to extract archives." >&2
+    pause_if_interactive
+    return 1
+  }
+
+  local work_stage
+  work_stage="$(mktemp -d "${TMPDIR:-/tmp}/ps5_1300_stage.XXXXXX")"
+
+  mkdir -p "${work_stage}/ps5_autoloader" "${work_stage}/homebrew/PPSA99000"
+  echo "[INFO] Extracting ${ARCHIVE_PATH}..."
+  if ! unzip -qo "$ARCHIVE_PATH" -d "$work_stage"; then
+    rm -rf "$work_stage"
+    echo "[ERROR] Failed to extract archive: ${ARCHIVE_PATH}" >&2
+    pause_if_interactive
+    return 1
+  fi
+
+  if [[ -f "./templates/autoload.txt" ]]; then
+    cp -f "./templates/autoload.txt" "${work_stage}/ps5_autoloader/autoload.txt"
+  elif [[ ! -f "${work_stage}/ps5_autoloader/autoload.txt" ]]; then
+    cat <<'EOF' > "${work_stage}/ps5_autoloader/autoload.txt"
+kstuff.elf
+OnionHEN.elf
+shadowmountplus.elf
+nanodns.elf
+pldmgr.elf
+webkit-autoloader-installer.elf
+ps5upload.elf
+dumpforge.elf
+garlic-savemgr.elf
+patch-bundle-loader-prospero.elf
+neo-manager.elf
+EOF
+  fi
+
+  if [[ -f "./templates/shadowmount_config.ini" ]]; then
+    cp -f "./templates/shadowmount_config.ini" "${work_stage}/shadowmount_config.ini"
+  fi
+
+  # Normalize autoload.txt to LF line endings
+  if [[ -f "${work_stage}/ps5_autoloader/autoload.txt" ]]; then
+    tr -d '
+' < "${work_stage}/ps5_autoloader/autoload.txt" > "${work_stage}/ps5_autoloader/autoload.txt.lf"
+    mv -f "${work_stage}/ps5_autoloader/autoload.txt.lf" "${work_stage}/ps5_autoloader/autoload.txt"
+  fi
+
+  mkdir -p "$TARGET_DIR"
+  if command -v rsync >/dev/null 2>&1; then
+    if [[ "$FORCE_OVERWRITE" -eq 1 ]]; then
+      rsync -a --delete-excluded "${work_stage}/" "${TARGET_DIR}/"
+    else
+      rsync -a --ignore-existing "${work_stage}/" "${TARGET_DIR}/"
+    fi
+  else
+    if [[ "$FORCE_OVERWRITE" -eq 1 ]]; then
+      cp -rf "${work_stage}/." "${TARGET_DIR}/"
+    else
+      cp -rn "${work_stage}/." "${TARGET_DIR}/" 2>/dev/null || true
+    fi
+  fi
+
+  rm -rf "$work_stage"
+  echo "[OK] Staged bundle to ${TARGET_DIR}."
+  run_check
 }
 
-main "$@"
+if [[ "$NO_PROMPT" -eq 1 ]]; then
+  if [[ "$MODE" == "CHECK" ]]; then
+    run_check
+  else
+    run_stage
+  fi
+  exit 0
+fi
+
+while true; do
+  clear 2>/dev/null || true
+  cat <<EOF
+============================================================================
+  PS5 Firmware 13.00 Bundle - Unified Staging & Control Center (setup.sh)
+============================================================================
+  Target      : ${TARGET_DIR}
+  Archive     : ${ARCHIVE_PATH:-<auto-detect>}
+  Action Mode : ${MODE}
+  Toggles     : Force=${FORCE_OVERWRITE} | DryRun=${DRY_RUN} | SkipSHA=${SKIP_SHA} | AutoFetch=${AUTO_FETCH}
+============================================================================
+  [P1] One-Key USB Prep + Verify (First Removable USB Drive)
+  [P2] One-Key Local Folder Stage (./ps5_usb_stage)
+  [1]  Run Selected Action Now
+  [2]  Set Target Path
+  [3]  Set Archive Path (AIO.zip / ps5-1300-usb-stage.zip)
+  [4]  Toggle Force Overwrite (${FORCE_OVERWRITE})
+  [5]  Toggle Dry-Run (${DRY_RUN})
+  [6]  Toggle Skip SHA-256 (${SKIP_SHA})
+  [7]  Toggle Auto-Fetch Latest Release (${AUTO_FETCH})
+  [8]  Verify Only (-c Check Mode)
+  [Q]  Quit
+============================================================================
+EOF
+  read -r -p "Select an option: " choice || exit 0
+  case "${choice^^}" in
+    P1)
+      if detect_first_usb; then
+        TARGET_DIR="$DETECTED_USB"
+        MODE="STAGE"
+        run_stage || true
+      else
+        echo "[ERROR] No removable USB drive detected."
+      fi
+      pause_if_interactive
+      ;;
+    P2)
+      TARGET_DIR="./ps5_usb_stage"
+      MODE="STAGE"
+      run_stage || true
+      pause_if_interactive
+      ;;
+    1)
+      if [[ "$MODE" == "CHECK" ]]; then
+        run_check || true
+      else
+        run_stage || true
+      fi
+      pause_if_interactive
+      ;;
+    2)
+      read -r -p "Enter target path (e.g. /media/usb or ./ps5_usb_stage): " new_target || true
+      [[ -n "${new_target:-}" ]] && TARGET_DIR="$new_target"
+      ;;
+    3)
+      read -r -p "Enter archive path (e.g. ./AIO.zip): " new_archive || true
+      ARCHIVE_PATH="${new_archive:-}"
+      ;;
+    4)
+      FORCE_OVERWRITE=$(( 1 - FORCE_OVERWRITE ))
+      ;;
+    5)
+      DRY_RUN=$(( 1 - DRY_RUN ))
+      ;;
+    6)
+      SKIP_SHA=$(( 1 - SKIP_SHA ))
+      ;;
+    7)
+      AUTO_FETCH=$(( 1 - AUTO_FETCH ))
+      ;;
+    8)
+      MODE="CHECK"
+      run_check || true
+      pause_if_interactive
+      ;;
+    Q)
+      exit 0
+      ;;
+  esac
+done
