@@ -1,123 +1,158 @@
 # Garlic SaveMgr — Complete All-in-One User Guide
 
-**Garlic SaveMgr** (`earthonion/garlic-savemgr`) is a local and cloud save manager for jailbroken PS5 consoles with full backward compatibility for PS4 saves. It runs a lightweight embedded web server on your PS5 (`port 8082`) so you can inspect, decrypt, edit, resign, import, export, and automatically back up both PS5 and PS4 save files from a PC, phone, or browser—without risking save corruption or data loss.
+**Garlic SaveMgr** (`earthonion/garlic-savemgr`) is a local, USB, network, and cloud save manager for jailbroken PS5 consoles with full backward compatibility for PS4 saves. It runs a lightweight embedded web server on your PS5 (`port 8082`) so you can inspect, decrypt, edit, resign, import, export, and automatically back up both PS5 and PS4 save files from a PC, phone, tablet, or browser—without risking save corruption or data loss.
 
-- **Upstream Repository:** [earthonion/garlic-savemgr](https://github.com/earthonion/garlic-savemgr)
-- **Author / Credit:** `earthonion` & contributors
-- **Included Bundle Payload:** `garlic-savemgr.elf` (located in the USB root and `ps5_autoloader/` when included in the release)
+* **Upstream Repository:** [earthonion/garlic-savemgr](https://github.com/earthonion/garlic-savemgr)
+* **Author / Credit:** `earthonion` & contributors
+* **Included Bundle Payload:** `garlic-savemgr.elf` (located at the USB root and in `ps5_autoloader/` when staged by the bundle)
+* **Default Web UI Address:** `http://<YOUR_PS5_IP>:8082` (or `127.0.0.1:8082` on-device)
+
+---
+
+## Table of Contents
+
+1. [Quick Start & Launching Garlic SaveMgr](#1-quick-start--launching-garlic-savemgr)
+2. [Understanding Save Formats, Resigning & Zero-Loss Safety](#2-understanding-save-formats-resigning--zero-loss-safety)
+   * [A. Encrypted (`_enc`) vs. Decrypted (`_dec`) Saves](#a-encrypted-_enc-vs-decrypted-_dec-saves)
+   * [B. Browse Tab — Inspecting, Editing & Bulk Exporting Live Saves](#b-browse-tab--inspecting-editing--bulk-exporting-live-saves)
+   * [C. Encrypt Tab — Repacking & Resigning Saves to Your Profile](#c-encrypt-tab--repacking--resigning-saves-to-your-profile)
+   * [D. Import Save Tab — Safely Writing Saves to the Console](#d-import-save-tab--safely-writing-saves-to-the-console)
+3. [Multi-Destination Backups, Cloud Sync & Retention (`Settings` Tab)](#3-multi-destination-backups-cloud-sync--retention-settings-tab)
+   * [A. Supported Backup Destinations](#a-supported-backup-destinations)
+   * [B. Atomic Writes & Automatic Backup Pruning (`keep_last`)](#b-atomic-writes--automatic-backup-pruning-keep_last)
+4. [Automating Backups on Game Close (`auto_backup`)](#4-automating-backups-on-game-close-auto_backup)
+   * [A. How the Background Watcher Works](#a-how-the-background-watcher-works)
+   * [B. Step-by-Step Automation Setup](#b-step-by-step-automation-setup)
+   * [C. Reference `/data/garlic/cloud.json` Configuration](#c-reference-datagarliccloudjson-configuration)
+5. [Optimizing Garlic SaveMgr for PS5 FW 13.00 Homebrew](#5-optimizing-garlic-savemgr-for-ps5-fw-1300-homebrew)
+6. [Troubleshooting & Recovery](#6-troubleshooting--recovery)
 
 ---
 
 ## 1. Quick Start & Launching Garlic SaveMgr
 
 1. **Ensure prerequisites are active on your PS5:**
-   - Trigger your firmware 13.00 jailbreak entry point so an ELF loader is listening on **port `9021`**.
-   - Note your PS5's local IP address under **Settings -> Network -> View Connection Status**.
+   * Trigger your firmware 13.00 jailbreak entry point (such as **Y2JB** on an activated profile or **WebKit Autoloader**) so an ELF loader is listening on **port `9021`** (with kernel/payload support such as `kstuff.elf` / `OnionHEN.elf` as needed for your setup).
+   * Check and note your PS5's local IP address under **Settings -> Network -> Connection Status -> View Connection Status**.
 2. **Load `garlic-savemgr.elf`:**
-   - **Automatic:** Add `garlic-savemgr.elf` to `ps5_autoloader/autoload.txt` on your USB drive.
-   - **Manual:** Send `garlic-savemgr.elf` to your PS5 over `port 9021` using your ELF loader or payload manager.
-   - *(Optional Controller Companion)* If you also use **Garlic Save Companion** (`PPSA99137`), it automatically detects whether Garlic SaveMgr is running on `127.0.0.1:8082` and launches `garlic-savemgr.elf` if needed.
+   * **Automatic at Boot/Jailbreak:** Add `garlic-savemgr.elf` to `ps5_autoloader/autoload.txt` on your USB drive so it starts automatically during autoloader execution.
+   * **Manual Payload Send:** Send `garlic-savemgr.elf` to your PS5 over **port `9021`** using your ELF loader or payload manager.
+   * **Optional Controller Companion (`PPSA99137`):** If you use **Garlic Save Companion**, it checks whether Garlic SaveMgr is already listening on `127.0.0.1:8082` and launches `garlic-savemgr.elf` if needed.
 3. **Open the Web UI:**
-   - On a PC, phone, or tablet connected to the same network, open any web browser and navigate to:
+   * From any PC, phone, or tablet on the same local network, open a browser and navigate to:
      ```text
      http://<YOUR_PS5_IP>:8082
      ```
-   - At startup, Garlic SaveMgr reads `/system_data/priv/mms/app.db` so your save list displays **actual game titles** (e.g., `ASTRO BOT`) grouped into collapsible folders rather than raw Title IDs alone, with color-coded **PS5** (green), **PS4** (blue), and **BACKUP** (yellow) badges.
+4. **Read the Organized Save List:**
+   * At startup, Garlic SaveMgr reads `/system_data/priv/mms/app.db` so saves appear under **actual game titles** (for example, `ASTRO BOT`) in collapsible folders rather than raw Title IDs alone.
+   * Color-coded badges distinguish **PS5** (green), **PS4** (blue), and **BACKUP** (yellow) entries at a glance.
 
 ---
 
-## 2. Core Features & Safe Save Management
+## 2. Understanding Save Formats, Resigning & Zero-Loss Safety
 
-### A. Understanding Encrypted vs. Decrypted Saves (Zero-Loss Rules)
-Garlic SaveMgr handles both encrypted console images and decrypted save folders/ZIPs cleanly:
+### A. Encrypted (`_enc`) vs. Decrypted (`_dec`) Saves
 
-- **Encrypted Save Exports (`_enc`):**
-  - **PS5 saves:** Exports the raw encrypted save image directly from the console.
-  - **PS4 saves:** Exports a ZIP archive bundling both the encrypted `sdimg_...` save image **and** its `.bin` sealed key companion file when present.
-  - *Best for:* Exact 1:1 console backups, rapid restoration to the same account, and automated cloud/USB backups.
-- **Decrypted Save Exports (`_dec`):**
-  - Mounts the save via `/dev/pfsmgr` (detecting PS4 `0x01` vs. PS5 `0x02` image headers automatically) and extracts the readable inner files and `param.sfo` / `param.json` metadata.
-  - *Best for:* Modding saves, transferring progress between different accounts or regions, or inspecting/editing inner save files.
+Choosing the right export/import format prevents accidental lockouts or lost companion data:
 
-> **Golden Rule Before Modifying Saves:** Always export an **Encrypted (`_enc`)** or **Decrypted (`_dec`)** backup of your existing save *before* importing or overwriting files on the console.
+* **Encrypted Save Exports (`_enc`):**
+  * **PS5 Saves:** Export the raw encrypted save image directly from the console.
+  * **PS4 Saves:** Export a ZIP archive containing both the encrypted `sdimg_...` save image **and** its `.bin` sealed key companion file when present.
+  * **Best For:** Exact 1:1 console backups, fast restores to the same account/console, and automated scheduled/USB/FTP/cloud backups.
+* **Decrypted Save Exports (`_dec`):**
+  * Mounts the save container via `/dev/pfsmgr` (automatically identifying PS4 `0x01` vs. PS5 `0x02` image headers) and extracts readable inner save files along with `param.sfo` / `param.json` metadata.
+  * **Best For:** Inspecting or editing inner save files, save modding, or migrating/resigning save progress across profiles or regions.
 
----
+> **Golden Rule Before Modifying Saves:** Always export an **Encrypted (`_enc`)** or **Decrypted (`_dec`)** backup of your current save *before* importing or overwriting files on the PS5.
 
-### B. Browsing & Editing Live Saves (`Browse` Tab)
-Use the **Browse** tab to inspect and edit the files inside any mounted PS5 or PS4 save:
+### B. Browse Tab — Inspecting, Editing & Bulk Exporting Live Saves
 
-1. **Expand a Game Group:** Click any grouped game title in the save list to expand its individual save slots.
-2. **Mount & Browse Files:** Select a save to mount it and view its internal directory structure.
-3. **Add, Replace, Download, or Delete Files:**
-   - **Drag and drop** files directly into the **Browse** tab (or onto a specific folder row) to add or replace save files.
-   - **Right-click** (or use the mobile options menu) on any file to **Download**, **Upload File**, or **Delete**, or right-click empty space to upload new files into the current directory.
-4. **Bulk Title & Multi-Game Actions:**
-   - Use the **3-dot menu** on any title group to **Export All** (decrypted or encrypted) or run **Cloud Backup All** for every save under that game at once.
-   - Or check multiple games in the save list to use the **Bulk Bar** (`Decrypted`, `Encrypted`, or `Cloud`) to generate one clean ZIP per title in a single click.
+Use the **Browse** tab to inspect and modify files inside mounted PS5 or PS4 save slots or export saves individually or in batches:
 
----
+1. **Expand a Game Group:** Click any game title folder in the save list to reveal its individual save slots.
+2. **Mount & Inspect Files:** Select a save entry to mount it and view its internal files and directories.
+3. **Edit Save Contents:**
+   * **Drag and Drop:** Drag files directly into the **Browse** tab—or drop them onto a specific folder row—to add or replace files inside that path.
+   * **Context / Mobile Menu:** Right-click a file (or open the mobile options menu) to **Download**, **Upload File**, or **Delete**; right-click empty space in a directory to upload new files into that folder.
+4. **Bulk Title & Multi-Game Exports:**
+   * Open the **3-dot menu** on any title group to **Export All** (decrypted or encrypted) or run **Cloud Backup All** across every save slot under that title.
+   * Select checkboxes on multiple games in the save list and use the **Bulk Bar** (**`Decrypted`**, **`Encrypted`**, or **`Cloud`**) to produce one clean ZIP per title in a single action.
 
-### C. Encrypting & Resigning Saves (`Encrypt` Tab)
-Use the **Encrypt** tab when you have a decrypted save folder or ZIP (for example, a save downloaded online or shared by a friend) and need to repack or resign it for your PS5 account:
+### C. Encrypt Tab — Repacking & Resigning Saves to Your Profile
 
-1. **Upload Folder or ZIP:** Select a decrypted save folder (via browse or drag-and-drop) or a decrypted ZIP archive. Garlic SaveMgr automatically recovers `param.sfo` geometry (`TITLE_ID`, `SAVEDATA_DIRECTORY`, etc.) and creates a fresh PFS image (PPR format for PS4 saves, native PFS for PS5 saves).
-2. **Resign to Your Account (`Account ID` & `User ID`):**
-   - Garlic SaveMgr patches both the **Account ID** (at offset `0x15C`) and the **`user_id`** (`uint32_t` at offset `0x660` in `param.sfo`).
-   - **Automatic Foreground User (Recommended):** Leave the **User ID** field blank to automatically assign the save to the PS5 user profile currently signed in on your console.
-   - **Manual Target User:** Enter a specific Account ID / User ID if preparing a save for another local profile.
-3. **Download Repacked Save:** Download the newly encrypted, resigned save image (named after your uploaded folder) ready for import.
+Use the **Encrypt** tab when you start from a decrypted save folder or decrypted ZIP archive (such as a community save or a save transferred from another profile/system) and need a properly formatted, resigned save image:
 
----
+1. **Upload Decrypted Folder or ZIP:** Select a decrypted save folder (via file picker or drag-and-drop) or a decrypted ZIP archive. Garlic SaveMgr reads `param.sfo` geometry (`TITLE_ID`, `SAVEDATA_DIRECTORY`, etc.) and builds a fresh PFS image (**PPR** format for PS4 saves, native **PFS** for PS5 saves).
+2. **Configure Profile Resigning (`Account ID` & `User ID`):**
+   * Garlic SaveMgr updates both the **Account ID** (at offset `0x15C`) and **`user_id`** (`uint32_t` at offset `0x660` in `param.sfo`).
+   * **Foreground User (Recommended Default):** Leave **User ID** blank so Garlic SaveMgr automatically targets the PS5 user profile currently signed in on your console.
+   * **Specific Target Profile:** Supply a specific Account ID / User ID when preparing a save for a different local user profile.
+3. **Download Repacked Output:** Download the generated encrypted, resigned save image (named after your source folder) so it is ready to import.
 
-### D. Importing Saves Safely (`Import Save` Tab)
-Use the **Import Save** tab to write decrypted save folders or backup ZIPs onto your PS5:
+### D. Import Save Tab — Safely Writing Saves to the Console
 
-1. **Select Target User & Save:** Verify which PS5 user account is active and select the decrypted save folder or encrypted/restorable backup ZIP you want to import.
-2. **Verify Metadata & Overwrite Prompt:** Garlic SaveMgr validates the save container and SFO metadata before writing and displays a clear success or error report.
-3. **Close the Game First:** Never import or overwrite save data while that game is actively running or suspended in the background—close the game completely from the PS5 switcher first so the console does not overwrite your imported save when the game exits.
+Use the **Import Save** tab to restore backups or write decrypted/resigned save data back onto your PS5:
+
+1. **Confirm Active Profile & Source:** Verify the target PS5 user profile and select your decrypted save folder or restorable/encrypted backup ZIP.
+2. **Validate Metadata & Confirm Overwrites:** Garlic SaveMgr checks container structure and SFO metadata prior to writing and reports status clearly on completion.
+3. **Close the Target Game First:** Always exit the target game completely from the PS5 switcher before importing or overwriting saves—if a game is running or suspended in the background, it can overwrite your imported save data when closed or resumed.
 
 ---
 
-## 3. Multi-Destination Backups & Retention (`Settings` Tab)
+## 3. Multi-Destination Backups, Cloud Sync & Retention (`Settings` Tab)
 
-Garlic SaveMgr can write timestamped, restorable ZIP backups (`<Target>/<TitleID>/<user|all>/<YYYYMMDD-HHMMSS>_<save>.zip`) to **multiple destinations simultaneously** from a single packaged archive (`/data/garlic/tmp`), writing to a `.tmp` file first and atomically renaming to `.zip` only when complete so interrupted writes never leave corrupt archives.
+Garlic SaveMgr packages backups into a staging directory (`/data/garlic/tmp`) and writes timestamped ZIP archives using the layout:
 
-### Supported Backup Destinations
-1. **Local PS5 Storage (`local`):** Saves encrypted/restorable ZIPs directly on the PS5 SSD (default: `/data/garlic/backups`).
-2. **USB Drive (`usb`):** Saves encrypted/restorable ZIPs directly to a connected USB drive (default: `/mnt/usb0/garlic-backups`).
-3. **Local / Remote FTP Server (`ftp`):** Uploads directly from the PS5 to any passive FTP server on your network or NAS (such as a PC folder or Docker FTP container).
-4. **Google Drive (`google_drive` in `browser` mode):** Queues backup ZIPs in `/data/garlic/cloud_queue/` on the PS5; whenever you open the **Settings** tab in a PC/phone browser, Garlic SaveMgr automatically uploads queued backups to your Google Drive folder:
-   - **Personal My Drive Folder:** Choose **Browser OAuth Token** in **Settings** and paste a Drive-scoped OAuth access token.
-   - **Google Shared Drive / Workspace:** Use **Service Account** JSON credentials and share the target Drive folder ID with the service account email.
-   - Click **Test Drive Access** (or **Test FTP**) in **Settings** to confirm permissions before relying on backups.
+```text
+<Target>/<TitleID>/<user|all>/<YYYYMMDD-HHMMSS>_<save>.zip
+```
 
-### Automatic Backup Pruning (`keep_last`)
-To prevent old backups from filling up your PS5 SSD or USB drive, set **`Keep last N backups per title`** (`backup_targets.keep_last`) in **Settings -> Backup Destinations**:
-- **`0` (Default):** Keeps every backup forever.
-- **`1` to `1000` (Recommended: `3` to `5`):** After a new backup ZIP is written successfully to `local` or `usb`, Garlic SaveMgr keeps only the **N newest ZIPs** for that exact title/user/save series and automatically deletes older ones (logging every cleanup). The newly created ZIP is always preserved even if the PS5 system clock changes.
+Each archive is written to a temporary `.tmp` file first and atomically renamed to `.zip` only after writing completes, preventing half-written or corrupt ZIPs if a transfer or power event occurs mid-write.
+
+### A. Supported Backup Destinations
+
+1. **Local PS5 Storage (`local`):** Writes backup ZIPs directly to the PS5 SSD (default path: `/data/garlic/backups`).
+2. **USB Drive (`usb`):** Writes backup ZIPs directly to connected USB storage (default path: `/mnt/usb0/garlic-backups`).
+3. **FTP Server (`ftp`):** Streams backup ZIPs directly from the PS5 over the network to a passive FTP server on your PC or NAS (supports host, port, credentials, remote path, and TLS flag).
+4. **Google Drive (`google_drive` in `browser` mode):** Queues backup ZIPs under `/data/garlic/cloud_queue/` on the PS5 and uploads queued archives to Google Drive whenever you open the **Settings** tab in a browser on your PC or phone:
+   * **Personal My Drive Folder:** Select **Browser OAuth Token** in **Settings** and enter a Drive-scoped OAuth access token.
+   * **Google Shared Drive / Workspace:** Provide **Service Account** JSON credentials and share the target Drive folder ID with the service account email.
+   * Use **Test Drive Access** or **Test FTP** in **Settings** to verify credentials and folder permissions before relying on automated backups.
+
+### B. Atomic Writes & Automatic Backup Pruning (`keep_last`)
+
+Control disk usage on `local` and `usb` targets with **`Keep last N backups per title`** (`backup_targets.keep_last`) in **Settings -> Backup Destinations**:
+
+* **`0` (Default):** Retains every backup ZIP without automatic deletion.
+* **`1` to `1000` (Recommended: `3` to `5`):** After a new backup ZIP is successfully written to `local` or `usb`, Garlic SaveMgr retains only the **N newest ZIPs** for that exact title/user/save series and removes older backups while logging each deletion. The newly written backup is protected even if the PS5 clock changes.
 
 ---
 
 ## 4. Automating Backups on Game Close (`auto_backup`)
 
-You can configure Garlic SaveMgr to **automatically back up your saves every time you close a game**, with zero manual steps after initial setup.
+### A. How the Background Watcher Works
 
-### How Automatic Watcher Works
-- When `auto_backup.enabled` is turned on, Garlic SaveMgr runs a background watcher thread on the PS5.
-- It monitors the active running game via PS5 LNC symbols (with automatic `mtime` file polling fallback), snapshots your watched save timestamps/sizes when a game launches, waits **`settle_seconds`** (default `15` seconds) after you close the game so the PS5 finishes flushing save writes, and then automatically packages and distributes the updated save to every enabled destination (`local`, `usb`, `ftp`, and/or the `google_drive` browser queue).
+When `auto_backup.enabled` is turned on, Garlic SaveMgr runs a background watcher thread on the PS5:
 
-### Step-by-Step Automation Setup
-1. Open **`http://<PS5_IP>:8082`** and go to the **Settings** tab (or edit `/data/garlic/cloud.json` directly via FTP/File Manager).
-2. **Add Watched Title IDs (`watch_titles`):**
-   - Enter the Title IDs of the games you want automatically backed up (for example: `["PPSA01234", "CUSA12345"]`).
-   - *Note:* When `watch_titles` is populated, both automatic watcher backups and manual cloud uploads focus specifically on your watched list. Leave `watch_titles` empty (`[]`) if you want manual cloud actions unrestricted across all titles.
-3. **Enable Destinations & Retention:**
-   - Enable **`usb`** (`/mnt/usb0/garlic-backups`), **`local`** (`/data/garlic/backups`), **`ftp`**, and/or **`google_drive`**.
-   - Set **`keep_last`** to `5` so you always have your last 5 checkpoints per game without running out of space.
+1. Tracks the currently running title using PS5 LNC symbols (with automatic `mtime` polling fallback).
+2. Snapshots watched save file sizes and modification timestamps when a game starts.
+3. Waits **`settle_seconds`** (default `15` seconds) after you close the game so the PS5 finishes flushing save writes to disk.
+4. Packages the updated save and distributes it to every enabled destination (`local`, `usb`, `ftp`, and/or the `google_drive` browser queue).
+
+### B. Step-by-Step Automation Setup
+
+1. Open **`http://<YOUR_PS5_IP>:8082`** and select the **Settings** tab (or edit `/data/garlic/cloud.json` directly via FTP or a file manager).
+2. **Configure Watched Title IDs (`watch_titles`):**
+   * Add the Title IDs you want automatically monitored (for example, `["PPSA01234", "CUSA12345"]`).
+   * When `watch_titles` is non-empty, automatic watcher backups and manual cloud uploads target those listed titles; leave `watch_titles` empty (`[]`) if you want manual cloud actions unrestricted across all titles.
+3. **Select Destinations & Retention:**
+   * Enable **`usb`** (`/mnt/usb0/garlic-backups`), **`local`** (`/data/garlic/backups`), **`ftp`**, and/or **`google_drive`**.
+   * Set **`keep_last`** (for example `5`) to keep recent checkpoints without letting old archives accumulate indefinitely.
 4. **Enable Auto Backup:**
-   - Toggle **Auto Backup** on (`"enabled": true`) with `"poll_seconds": 5` and `"settle_seconds": 15`, then click **Save Settings**.
+   * Set `"enabled": true` under `auto_backup` with `"poll_seconds": 5` and `"settle_seconds": 15`, then save your settings.
 
-### Reference `/data/garlic/cloud.json` Configuration
+### C. Reference `/data/garlic/cloud.json` Configuration
+
 ```json
 {
   "enabled": true,
@@ -159,10 +194,23 @@ You can configure Garlic SaveMgr to **automatically back up your saves every tim
 
 ---
 
-## 5. Optimal Usage & Anti-Loss Checklist
+## 5. Optimizing Garlic SaveMgr for PS5 FW 13.00 Homebrew
 
-1. **Autoload `garlic-savemgr.elf` at Boot:** Add `garlic-savemgr.elf` to `ps5_autoloader/autoload.txt` so the background watcher and web UI (`port 8082`) are active every time you jailbreak—especially important in case a kernel panic ever requires a console reset.
-2. **Use Dual-Destination Backups (`local` + `usb` or `ftp`):** Enable both `local` and `usb` (or `ftp`) in **Backup Destinations** so your saves exist both on the console and off-console on external/PC storage.
-3. **Always Keep `settle_seconds` at `15` or Higher:** Give the PS5 at least `15` seconds after closing a game before shutting down or unplugging USB storage so the watcher finishes compressing and renaming `.tmp` -> `.zip`.
-4. **Never Import Over an Open Game:** Always close the target game completely before importing or replacing saves in **Browse** or **Import Save**.
-5. **Re-launch After Rest Mode if Needed:** On some firmware/payload setups, background payloads do not persist across Rest Mode—check `http://<PS5_IP>:8082` after waking from Rest Mode and re-send `garlic-savemgr.elf` if the web UI is not responding.
+* **Autoload `garlic-savemgr.elf` on Every Jailbreak:** Include `garlic-savemgr.elf` in `ps5_autoloader/autoload.txt` so the background watcher and `port 8082` web server start automatically—helping protect recent save progress even if a kernel panic or reboot occurs.
+* **Pair On-Console Storage with Off-Console Backups:** Enable `local` (`/data/garlic/backups`) alongside `usb` (`/mnt/usb0/garlic-backups`) or `ftp` so you have a fast local restore point plus a copy outside the console.
+* **Use `keep_last: 3–5` to Balance Rollback Safety & Storage:** Keeping the last 3 to 5 saves per title lets you roll back bad edits or progression mistakes while keeping SSD and USB usage predictable.
+* **Keep `settle_seconds` at `15` or Higher:** Allow at least `15` seconds after closing a game before powering off the PS5 or unplugging a USB drive so compression and atomic `.tmp` -> `.zip` renames complete cleanly.
+* **Export Encrypted (`_enc`) Before Modding or Resigning:** Keep a clean encrypted backup before editing files in **Browse**, resigning in **Encrypt**, or restoring in **Import Save**.
+
+---
+
+## 6. Troubleshooting & Recovery
+
+* **Cannot Reach `http://<YOUR_PS5_IP>:8082`:**
+  * Verify `garlic-savemgr.elf` is running on the PS5 and that your client device is connected to the same local network as the PS5's current IP address.
+* **Web UI Stops Responding After Rest Mode:**
+  * Depending on your firmware/payload setup, background ELF payloads may not persist across Rest Mode—re-send `garlic-savemgr.elf` over port `9021` (or re-run your payload launcher) after waking the console.
+* **Google Drive Queued Backups Not Appearing:**
+  * Open the **Settings** tab in a browser on your PC or phone to flush queued items from `/data/garlic/cloud_queue/`, and verify your OAuth token or Service Account folder sharing with **Test Drive Access**.
+* **Save Overwritten After Importing:**
+  * Confirm the target game was completely closed (not suspended) before importing, and restore from your pre-import `_enc` / `_dec` backup or timestamped ZIP archive if needed.
