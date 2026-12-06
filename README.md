@@ -1,13 +1,40 @@
 # PS5 Firmware 13.00 Jailbreak & FPKG Guide
 
-Simple all-in-one guide for setting up the PS5 firmware 13.00 bundle (`AIO.zip`), configuring DNS first, activating your account for Y2JB, triggering an entry point, loading payloads, and managing games, saves, and homebrew.
+Simple all-in-one guide for setting up the PS5 firmware 13.00 bundle (`AIO.zip`), configuring DNS and update blocks first, activating your account for Y2JB, triggering an entry point, loading payloads, and managing games, saves, and homebrew.
 
-## 1. Configure DNS First (Before Any Entry Point)
+## Table of Contents
 
-Set your PS5 DNS before opening entry points or exploits so you stay on firmware 13.00 and block unwanted updates.
+- [1. Configure DNS & Disable Auto-Updates First (Before Any Entry Point)](#1-configure-dns--disable-auto-updates-first-before-any-entry-point)
+- [2. Prepare the USB Drive (`AIO.zip`)](#2-prepare-the-usb-drive-aiozip)
+- [3. Activate Your Account Offline (Required for Y2JB)](#3-activate-your-account-offline-required-for-y2jb)
+- [4. Trigger Entry Point & Load Payloads (FW 13.00)](#4-trigger-entry-point--load-payloads-fw-1300)
+- [5. How to Use Dump Forge](#5-how-to-use-dump-forge)
+- [6. How to Use Garlic SaveMgr](#6-how-to-use-garlic-savemgr)
+- [7. Install & Run Homebrew / FPKGs](#7-install--run-homebrew--fpkgs)
+- [8. Upstream Sources & Credits](#8-upstream-sources--credits)
 
-- **Initial entry / hosting setup:** In **Settings -> Network -> Settings -> Set Up Internet Connection -> Advanced Settings**, set **DNS Settings** to **Manual**. Use your host/PC IP as **Primary DNS** (with **Secondary DNS** set to `0.0.0.0`) when hosting `ps5-webkit-autoloader` locally, or use **Automatic** only temporarily while staging if needed.
-- **Local blocking (`nanoDNS`):** Once `nanodns.elf` is active on the PS5, confirm `/data/nanodns/nanodns.ini` has `bind6=off` and blocks `youtube.com` and `*.youtube.com`, then set PS5 **Primary DNS** to `127.0.0.1` so local DNS blocking handles traffic on-console.
+## 1. Configure DNS & Disable Auto-Updates First (Before Any Entry Point)
+
+Do this **before** connecting to the internet or opening any entry point so your PS5 stays safely on firmware 13.00 and blocks Sony update servers and YouTube app update prompts.
+
+1. **Turn off automatic system updates:**
+   - Go to **Settings -> System -> System Software -> System Software Update and Settings** and turn **OFF** both **Download Update Files Automatically** and **Install Update Files Automatically**.
+2. **Set Manual DNS on your PS5 network connection:**
+   - Go to **Settings -> Network -> Settings -> Set Up Internet Connection**, press **Options** on your Wi-Fi or LAN connection, select **Advanced Settings**, and set **DNS Settings** to **Manual**.
+   - Choose one of the three setups below:
+
+   - **Option A — Easiest Plug-and-Play Update-Blocking DNS (Recommended for First-Time Setup):**
+     - **Primary DNS:** `62.210.38.117` *(Nomadic's update-blocking DNS)*
+     - **Secondary DNS:** `45.56.67.85` *(or `165.227.83.145`)*
+   - **Option B — Local PC Host DNS (When Self-Hosting `ps5-webkit-autoloader`):**
+     - **Primary DNS:** `<YOUR_PC_LOCAL_IP>` *(e.g., `192.168.1.50`)*
+     - **Secondary DNS:** `0.0.0.0`
+   - **Option C — On-Console Local DNS Blocker (`nanoDNS`, After Jailbreak Is Active):**
+     - Once `nanodns.elf` is running on the PS5, confirm `/data/nanodns/nanodns.ini` has `bind6=off` and blocks `youtube.com` and `*.youtube.com`, then switch PS5 **Primary DNS** to `127.0.0.1` and **Secondary DNS** to `0.0.0.0` so all DNS filtering runs locally on the console.
+
+> **Important Checks:**
+> - When Sony servers are blocked by DNS, **Test Internet Connection** may report **Internet Connection: Failed**—this is normal and confirms update servers are blocked while local network tools (`PS5Upload`, `Dump Forge`, `Garlic SaveMgr`) continue working.
+> - If your PS5 was ever connected on **Automatic DNS** before setting Manual DNS, open **Notifications -> Downloads/Uploads** immediately and cancel/delete any queued system software update.
 
 ## 2. Prepare the USB Drive (`AIO.zip`)
 
@@ -20,7 +47,7 @@ Set your PS5 DNS before opening entry points or exploits so you stay on firmware
 
 ## 3. Activate Your Account Offline (Required for Y2JB)
 
-**Y2JB** requires your PS5 local user profile to be PSN-activated so the console will launch the YouTube app (`v01.000.030`) offline. If your account is not already activated, do this **before** setting up Y2JB:
+**Y2JB** requires your PS5 local user profile to be PSN-activated so the console will launch the YouTube app (`v01.000.030`) offline. If your account is not already activated, complete this step **before** setting up Y2JB:
 
 1. **Trigger an initial exploit & load `kstuff`:** Use **WebKit Autoloader** (or another available entry point) to gain ELF loader access (`port 9021`), then load `kstuff.elf` (`kstuff-ng`).
 2. **Offline-activate your profile:**
