@@ -10,9 +10,10 @@ Simple all-in-one guide for setting up the PS5 firmware 13.00 bundle (`AIO.zip`)
 - [4\. Trigger Entry Point & Load Payloads (FW 13.00)](#4-trigger-entry-point--load-payloads-fw-1300)  
 - [5\. How to Use Dump Forge](#5-how-to-use-dump-forge)  
 - [6\. How to Use Garlic SaveMgr](#6-how-to-use-garlic-savemgr)  
-- [7\. Install & Run Homebrew / FPKGs](#7-install--run-homebrew--fpkgs)  
-- [8\. Ports, Paths & Companion Guides](#8-ports-paths--companion-guides)  
-- [9\. Upstream Sources & Credits](#9-upstream-sources--credits)
+- [7\. How to Use PS Patch System & NeoEnabler](#7-how-to-use-ps-patch-system--neoenabler)  
+- [8\. Install & Run Homebrew / FPKGs](#8-install--run-homebrew--fpkgs)  
+- [9\. Ports, Paths & Companion Guides](#9-ports-paths--companion-guides)  
+- [10\. Upstream Sources & Credits](#10-upstream-sources--credits)
 
 ## 1\. Configure DNS & Disable Auto-Updates First (Before Any Entry Point)
 
@@ -92,7 +93,16 @@ setup.bat --no-prompt -f -a .\AIO.zip -t .\ps5_usb_stage
 1. **Trigger your entry point:** Launch your configured entry method—such as **Y2JB** (launching YouTube `v01.000.030` on an activated profile for FW 12.60–13.20) or **WebKit Autoloader** (`webkit-autoloader-installer.elf`).  
 2. **Load `kstuff` before `OnionHEN`:** Load `kstuff.elf` (`kstuff-ng`) first, then load `OnionHEN.elf` once per cold boot (`OnionHEN` requires `kstuff` to already be loaded and should not run alongside conflicting toolboxes or duplicate `kstuff` instances).  
 3. **Follow `autoload.txt` order & Rest Mode rules:**  
-   - Keep `ps5_autoloader/autoload.txt` ordered with `kstuff.elf` and `OnionHEN.elf` first, followed by supporting payloads such as `shadowmountplus.elf`, `nanodns.elf`, `pldmgr.elf`, `webkit-autoloader-installer.elf`, `ps5upload.elf`, `dumpforge.elf`, and `garlic-savemgr.elf`.  
+   - Keep `ps5_autoloader/autoload.txt` ordered with `kstuff.elf` and `OnionHEN.elf` first, followed by supporting payloads in sequence:  
+     - `shadowmountplus.elf`  
+     - `nanodns.elf`  
+     - `pldmgr.elf`  
+     - `webkit-autoloader-installer.elf`  
+     - `ps5upload.elf`  
+     - `dumpforge.elf`  
+     - `garlic-savemgr.elf`  
+     - `patch-bundle-loader-prospero.elf` *(PS Patch System — MUST load before `neo-manager.elf`)*  
+     - `neo-manager.elf` *(NeoEnabler)*  
    - Keep `shadowmount` plugin files under `/data/OnionHEN/plugins/` and `/data/shadowmount/config.ini` restricted to homebrew paths, and avoid stacking conflicting patches or duplicate payload copies.  
    - Because background payloads/daemons may not persist across **Rest Mode** depending on your firmware/entry setup, verify active ports/services after waking from Rest Mode and re-load needed payloads if required.
 
@@ -116,13 +126,30 @@ setup.bat --no-prompt -f -a .\AIO.zip -t .\ps5_usb_stage
 2. **Open the interface:** Open `http://<PS5_IP>:8082` in any browser on your local network.  
 3. **Back up, resign, & restore saves:** Select your user profile and game title, export encrypted (`_enc`) or decrypted (`_dec`) save backups to internal storage, USB (`/mnt/usb0/garlic-backups`), FTP, or Google Drive, and safely import or resign saves when the target game is closed.
 
-## 7\. Install & Run Homebrew / FPKGs
+## 7\. How to Use PS Patch System & NeoEnabler
+
+**PS Patch System** (`illusionyy/ps-patch-system`) applies XML game patches (60 FPS, resolution, and engine tweaks) to PS4 and PS5 executables at launch, while **NeoEnabler** (`gasb07/NeoEnabler`) hooks into it to force PS4 Pro mode, 8 GiB memory mode, and CPU/GPU boosts for PS4 games that lacked native Pro support.
+
+1. **Load in strict order after every cold boot:**  
+   - First load **`patch-bundle-loader-prospero.elf`** (`ps-patch-system`), then load **`neo-manager.elf`** (`NeoEnabler`).  
+   - *Important:* If `neo-manager.elf` loads before `patch-bundle-loader-prospero.elf`, the NeoEnabler panel will report `ps-patch-system not loaded`. If that happens, load `patch-bundle-loader-prospero.elf`, click **Quit** in the NeoEnabler panel, and re-send `neo-manager.elf`.  
+2. **Manage XML patches via PS Patch System (`port 23900`):**  
+   - Open `http://<PS5_IP>:23900` in any browser (or select the shortcut in the PS5 **Media** tab \-\> **Options** \-\> **Keep in Home**).  
+   - Place custom XML patch files in `/data/user/patches/xml_orbis` (for PS4 games) and `/data/user/patches/xml_prospero` (for PS5 games), then toggle patches on or off before launching a game.  
+   - *Troubleshooting:* If a patched game hangs or shuts down at the splash screen, delete cached files inside `/data/user/patch_backup` over FTP, restart the console, and reload the payload.  
+3. **Enable PS4 Pro Mode, 4K Patches & Boosts via NeoEnabler (`port 8765`):**  
+   - Open `http://<PS5_IP>:8765` in a browser (or open the **NeoEnabler** shortcut in the PS5 **Media** tab).  
+   - In **Games**, select your installed PS4 title (internal or external USB storage) and tick the desired resolution/FPS patch (set PS5 video output to `2160p` when using 4K patches). NeoEnabler merges cleanly with existing `ps-patch-system` XMLs (keeping the last 5 backups in `/data/neo-enabler/xml-backup/`).  
+   - **Automatic PS4 Pro & 8 GiB Memory Mode:** When a PS4 game launches, NeoEnabler automatically activates PS4 Pro mode and 8 GiB memory budget (supported experimentally on FW 13.00) only if a selected patch requires them, restoring the default 5.25 GiB budget after the game closes.  
+   - **Optional CPU / GPU Boost & 120 Hz Output:** Use the clock and **Advanced** tabs to enable PS4 CPU boost (3.2–3.5 GHz vs. 2.84 GHz stock), GPU clock targets (up to `2200 MHz` on standard PS5 or `2350 MHz` on PS5 Pro), or `120 Hz` output.
+
+## 8\. Install & Run Homebrew / FPKGs
 
 1. **Transfer & install via `PS5Upload`:** With your jailbreak and ELF loader (`port 9021`) active, load `ps5upload.elf` or connect from the `PS5Upload` app/web client using your PS5 IP to send and stream-install `.pkg` / FPKG files, homebrew, and game folders. *(See `UPLOAD.md` for the full step-by-step guide.)*  
 2. **Install via `OnionHEN Toolbox` or `Dump Forge`:** Open **OnionHEN Toolbox \-\> File Browser** (or **Dump Forge**) to install `.pkg` / FPKG files with `kstuff-ng` active, and use the toolbox for system options like fan control.  
 3. **Launch homebrew:** Open **ProsperoStore (`PPSA99000`)** from `homebrew/PPSA99000` on the home screen to browse and run homebrew apps.
 
-## 8\. Ports, Paths & Companion Guides
+## 9\. Ports, Paths & Companion Guides
 
 | Service / Component | Port / Path | Notes & Companion Guide |
 | :---- | :---- | :---- |
@@ -130,9 +157,11 @@ setup.bat --no-prompt -f -a .\AIO.zip -t .\ps5_usb_stage
 | Dump Forge Web UI | `http://<PS5_IP>:8095` | See `DUMP.md` (`L2 / R2` in PS5 browser) |
 | Garlic SaveMgr Web UI | `http://<PS5_IP>:8082` | See `GARLIC.md` (USB backups: `/mnt/usb0/garlic-backups`) |
 | PS5Upload Engine & Minion | `port 9120` (AVA1) / `http://127.0.0.1:9180` (Minion) | See `UPLOAD.md` (Docker Web UI: `port 19113`) |
+| PS Patch System Web UI | `http://<PS5_IP>:23900` | XMLs in `/data/user/patches/xml_orbis` & `xml_prospero` |
+| NeoEnabler Web UI | `http://<PS5_IP>:8765` | Requires `ps-patch-system` loaded first; logs in `/data/neo-enabler/` |
 | ShadowMountPlus & Plugins | `/data/shadowmount/config.ini`, `/data/OnionHEN/plugins/` | Keep paths clean and restricted to homebrew/image locations |
 
-## 9\. Upstream Sources & Credits
+## 10\. Upstream Sources & Credits
 
 - **OnionHEN:** [aydencharles/onionHEN](https://github.com/aydencharles/onionHEN) — `aydencharles`  
 - **kstuff-ng:** [EchoStretch/kstuff-ng](https://github.com/EchoStretch/kstuff-ng) — `EchoStretch` (with `sleirsgoevy` & contributors)  
@@ -145,4 +174,6 @@ setup.bat --no-prompt -f -a .\AIO.zip -t .\ps5_usb_stage
 - **nanoDNS:** [drakmor/nanoDNS](https://github.com/drakmor/nanoDNS) — `drakmor`  
 - **PS5Upload:** [phantomptr/ps5upload](https://github.com/phantomptr/ps5upload) — `phantomptr`  
 - **Dump Forge:** [quer3q/ps5-dump-forge](https://github.com/quer3q/ps5-dump-forge) — `quer3q`  
-- **Garlic SaveMgr:** [earthonion/garlic-savemgr](https://github.com/earthonion/garlic-savemgr) — `earthonion`
+- **Garlic SaveMgr:** [earthonion/garlic-savemgr](https://github.com/earthonion/garlic-savemgr) — `earthonion`  
+- **PS Patch System:** [illusionyy/ps-patch-system](https://github.com/illusionyy/ps-patch-system) — `illusionyy`  
+- **NeoEnabler:** [gasb07/NeoEnabler](https://github.com/gasb07/NeoEnabler) — `gasb07`
